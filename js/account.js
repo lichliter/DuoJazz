@@ -238,7 +238,8 @@ export async function initAccount({ getProgress, onProgress, onOpenProfile, sett
               if (version !== generation) return false;
               for (const row of remote) syncedProgressKeys.add(progressKey(row));
             }
-            const merged = shouldPull ? mergeProgress(getProgress(), remote) : local;
+            // A pass earned during an upload may exist only in memory if storage is full.
+            const merged = mergeProgress(getProgress(), remote);
             applying = true;
             onProgress(merged, false);
             const saved = saveMastery(merged);

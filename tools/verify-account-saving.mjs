@@ -3,7 +3,8 @@ import { mkdir } from 'node:fs/promises';
 import { createCloudMock, launchBrowser, poll, withAppUrl } from './lib/browser-harness.mjs';
 
 await mkdir('artifacts', { recursive: true });
-const cloud = createCloudMock();
+let delayUpload;
+const cloud = createCloudMock({ beforeProgressUpsert: batch => delayUpload?.(batch) });
 
 async function device(browser, appUrl) {
   const context = await browser.newContext({ viewport: { width: 1100, height: 950 }, serviceWorkers: 'block' });
@@ -18,10 +19,29 @@ async function device(browser, appUrl) {
 
 async function earn(page, key) {
   await page.evaluate(k => {
-    const m = window.__DUOJAZZ__.getMastery();
-    m.lessons['master-lick'].passedKeys = [k];
+    const m = structuredClone(window.__DUOJAZZ__.getMastery());
+    m.lessons['master-lick'].passedKeys.push(k);
     window.__DUOJAZZ__.setMastery(m);
   }, key);
+}
+
+async function whilePassIsUploading(page, accountId, key, action) {
+  const held = Promise.withResolvers();
+  let started = false;
+  delayUpload = batch => {
+    if (batch.some(row => row.user_id === accountId && row.key_id === key)) {
+      started = true;
+      return held.promise;
+    }
+  };
+  try {
+    await earn(page, key);
+    await poll(() => started);
+    await action();
+  } finally {
+    delayUpload = undefined;
+    held.resolve();
+  }
 }
 
 const findings = [];
@@ -94,30 +114,30 @@ await withAppUrl(async (appUrl) => {
     findings.push('PASS: rotation additions and removals persist through the account');
     // Hold the first user's response until the second user earns the same key.
     const race = await device(browser, appUrl);
-    let releaseUpload;
-    const held = new Promise(resolve => { releaseUpload = resolve; });
-    let uploadStarted = false;
-    await race.page.route('**/test-cloud/practice_progress', async route => {
-      const batch = route.request().postDataJSON().batch ?? [];
-      if (batch.some(row => row.user_id === 'test-account-a' && row.key_id === 'F')) {
-        uploadStarted = true;
-        await held;
-      }
-      await route.fallback();
-    });
-    try {
-      await earn(race.page, 'F');
-      await poll(() => uploadStarted);
+    await whilePassIsUploading(race.page, 'test-account-a', 'F', async () => {
       await race.page.evaluate(() => window.testSwitchAccount('test-account-b'));
       await race.page.waitForFunction(() => document.querySelector('#account-name').textContent === 'test-account-b');
       await earn(race.page, 'F');
-    } finally {
-      releaseUpload();
-    }
+    });
     await poll(() => cloud.progress.has('test-account-b:master-lick:F:passedKeys'));
+    findings.push('PASS: an outstanding upload cannot suppress the next account’s pass');
+    await race.page.waitForLoadState('networkidle');
+    // With browser storage full, the next pass lives only in memory until its upload.
+    await race.page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith('duojazz-mastery-v1:')) throw new DOMException('Full', 'QuotaExceededError');
+        return write.call(this, key, value);
+      };
+    });
+    await whilePassIsUploading(race.page, 'test-account-b', 'Ab', () => earn(race.page, 'Db'));
+    await race.page.waitForFunction(() => document.querySelector('#account-error').textContent.includes('offline copy'));
+    assert.deepEqual(await race.page.evaluate(() => window.__DUOJAZZ__.getMastery().lessons['master-lick'].passedKeys), ['Ab', 'Db', 'F']);
+    await poll(() => cloud.progress.has('test-account-b:master-lick:Db:passedKeys'));
+    assert.ok(cloud.progress.has('test-account-b:master-lick:Ab:passedKeys'));
+    findings.push('PASS: a second pass survives a delayed upload and reaches the account when browser storage is full');
     assert.deepEqual(race.errors, []);
     await race.context.close();
-    findings.push('PASS: an outstanding upload cannot suppress the next account’s pass');
     assert.deepEqual(a.errors, []);
     assert.deepEqual(c.errors, []);
     console.log(JSON.stringify(findings, null, 2));

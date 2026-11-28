@@ -64,7 +64,7 @@ export async function poll(fn, { timeoutMs = 10000, intervalMs = 100 } = {}) {
 }
 
 /** Shared in-memory Supabase transport mock for isolated account/library browser verification. */
-export function createCloudMock({ accountId = "test-account-a", email = "test@example.com" } = {}) {
+export function createCloudMock({ accountId = "test-account-a", email = "test@example.com", beforeProgressUpsert } = {}) {
   const rows = new Map();
   const progress = new Map();
   let progressRequests = 0;
@@ -109,6 +109,7 @@ window.supabase = {createClient: () => ({auth:{
       if (table === "practice_progress") {
         progressRequests += 1;
         if (body.batch) {
+          if (beforeProgressUpsert) await beforeProgressUpsert(body.batch);
           for (const r of body.batch) progress.set([r.user_id, r.lesson_id, r.key_id, r.kind].join(":"), r);
           return route.fulfill({ json: {} });
         }
