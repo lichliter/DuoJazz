@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readStoredSession } from "./account.js";
 import { storageWarning, writeStoredJson } from "./storage.js";
 import { emptyMastery, loadMastery, MASTERY_KEY, saveMastery } from "./medals.js";
 
@@ -16,13 +17,14 @@ test("storage failures stay visible until each failed key is saved", () => {
   assert.deepEqual(JSON.parse(saved.get("mastery-test")), { passed: true });
 });
 
-test("blocked storage access does not throw on mastery load or save", () => {
+test("blocked storage access leaves cached account and progress reads usable", () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   try {
     Object.defineProperty(globalThis, "localStorage", {
       configurable: true,
       get() { throw new Error("SecurityError"); },
     });
+    assert.equal(readStoredSession("sb-test-auth-token"), null);
     assert.deepEqual(loadMastery(), emptyMastery());
     assert.equal(saveMastery(emptyMastery()), false);
     assert.notEqual(storageWarning(), "");

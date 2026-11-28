@@ -29,8 +29,9 @@ export function hasAuthCallbackInUrl(href) {
     return false;
   }
 }
-export function readStoredSession(key, storage = globalThis.localStorage) {
+export function readStoredSession(key, storage) {
   try {
+    if (storage === undefined) storage = globalThis.localStorage;
     const saved = JSON.parse(storage?.getItem(key) ?? "null");
     return saved?.user?.id && saved?.access_token && saved?.refresh_token ? saved : null;
   } catch {
