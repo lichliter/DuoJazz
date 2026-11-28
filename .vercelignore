@@ -1,5 +1,6 @@
 # Exclude development, test, design, and reference files from static deployment.
 .agents/
+.cursor/
 .github/
 .gitignore
 .vercelignore

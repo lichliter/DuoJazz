@@ -46,6 +46,8 @@ The PWA manifest supports installation from the browser. Service-worker releases
 
 See [AGENTS.md](AGENTS.md) for contributor and coding-agent guidance.
 
+In Cursor Agent chat, run `/quality-pass` for a focused robustness review, or supply a scenario such as `/quality-pass stopping a lesson while the microphone starts`. Two reviewers trace separate paths, then the coordinating agent reproduces and fixes one confirmed failure. The [command](.cursor/commands/quality-pass.md) includes the regression, review and release checks.
+
 ## Practice and review links
 
 - `/?screen=home`
