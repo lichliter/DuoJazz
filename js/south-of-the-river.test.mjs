@@ -82,10 +82,10 @@ test('South of the River doubles the isolated rhythm while preserving the pitche
   assert.deepEqual(composite.buildingBlockIds, blocks.map(block => block.id));
   assert.equal(contract.halfTimePractice.durationMultiplier, 2);
   assert.equal(contract.halfTimePractice.endRestBeats, 2);
-  // Workbook Lick 26 (Bread and Butter) remains unchanged.
+  // Workbook Lick 26 (Bread and Butter) is rooted on its opening 1235 cell.
   assert.deepEqual(
     phraseNotes(getKey('Bb'), 'concert', 'bb-learn').map(n => n.concertName),
-    ['F3', 'G3', 'A3', 'C4', 'A3', 'B♭3', 'D4', 'F4'],
+    ['B♭3', 'C4', 'D4', 'F4', 'D4', 'E♭4', 'G4', 'B♭4'],
   );
 });
 

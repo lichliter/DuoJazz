@@ -349,12 +349,13 @@ const SPECS = [
     id: "bb",
     name: "Bread and Butter",
     shortName: "Bread and butter",
-    defaultKeyId: "C",
+    defaultKeyId: "G",
     keyQuality: "major",
-    octave: -2,
+    octave: -1,
     bars: 1,
     formBars: [bar([chord(0, "major7")])],
-    elements: [N(7), N(9), N(11), N(14), N(11), N(12), N(16), N(19)],
+    elements: [N(0), N(2), N(4), N(7), N(4), N(5), N(9), N(12)],
+    showLickReference: true,
   },
   {
     n: 27,
@@ -462,6 +463,7 @@ function expandSpec(spec) {
     leadIn: [],
     resolve: [],
     copyKind: "learn",
+    ...(spec.showLickReference ? { showLickReference: true } : {}),
   };
   return { lick, form, application, spec };
 }

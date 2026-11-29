@@ -45,7 +45,7 @@ Long patterns are not silently played across an incompatible change. A shorter b
 
 ## Source interpretation
 
-- Bread and Butter (pp. 51–52): the minor-seventh use retains the original shape rooted a whole step below the chord. The dominant use changes the second half to a third-inversion half-diminished arpeggio; it is not a transposition of the major form.
+- Bread and Butter (pp. 51–52): rehomed in Learn/Master onto its opening 1235 cell (e.g., G in Cmaj7, playing `G–A–B–D | B–C–E–G`). Major home starts from the fifth (`5 maj / maj7`), and the minor-seventh use retains the same shape from the minor chord's fourth (`4 maj / m7`). The dominant use changes the second half to a third-inversion half-diminished arpeggio; it is not a transposition of the major form.
 - Continuation-page examples introduce additional contexts, including EMR resolving to major (p. 4), Donna Lee Resolution into minor (p. 16), dominant-II arpeggiated voice-leading (p. 18), upper-structure arpeggios (p. 22), and minor-key CBC (p. 26). Their examples and versions cite the continuation page.
 - Lydian Grip (p. 53): the “13th” prose conflicts with the engraved F grip over G13. The implementation follows the engraved flat-seventh grip. The final paragraph refers to a dominant flat fifth while its engraving shows an A-flat grip over D half-diminished, continuing over G7 flat nine. Those two chord contexts are mapped separately. Page 54 supplies the additional grip placements.
 - Bird’s Chromatic Frenzy: the unusual half-diminished / half-diminished / minor setting on p. 55 is preserved as engraved. Its ordinary half-diminished / dominant / minor continuation on p. 56 is a separate context.

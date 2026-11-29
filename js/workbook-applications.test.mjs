@@ -29,12 +29,14 @@ test("Bread and Butter's three uses have the workbook's actual pitch relationshi
   const majorApp = applicationById(major.exampleLessonId);
   const minorApp = applicationById(minor.exampleLessonId);
   const domApp = applicationById(dominant.exampleLessonId);
-  assert.deepEqual(phraseEvents(majorApp.id).map((note) => note.interval), [7, 9, 11, 14, 11, 12, 16, 19]);
-  assert.deepEqual(phraseEvents(minorApp.id).map((note) => note.interval), [7, 9, 11, 14, 11, 12, 16, 19]);
-  assert.equal(formById(minorApp.formId).bars[0].chords[0].intervalFromTonic, 2); // C shape over Dm.
-  assert.deepEqual(phraseEvents(domApp.id).map((note) => note.interval), [10, 12, 14, 17, 14, 16, 19, 22]);
+  assert.deepEqual(phraseEvents(majorApp.id).map((note) => note.interval), [0, 2, 4, 7, 4, 5, 9, 12]);
+  assert.equal(formById(majorApp.formId).bars[0].chords[0].intervalFromTonic, 5); // G shape over Cmaj7.
+  assert.deepEqual(phraseNotes(getKey("G"), "concert", majorApp.id).map((note) => note.concertName), ["G3", "A3", "B3", "D4", "B3", "C4", "E4", "G4"]);
+  assert.deepEqual(phraseEvents(minorApp.id).map((note) => note.interval), [0, 2, 4, 7, 4, 5, 9, 12]);
+  assert.equal(formById(minorApp.formId).bars[0].chords[0].intervalFromTonic, 7); // G shape over Dm7.
+  assert.deepEqual(phraseEvents(domApp.id).map((note) => note.interval), [-2, 0, 2, 5, 2, 4, 7, 10]);
   // In G7: F–G–A–C followed by A–B–D–F (third-inversion Bø7).
-  assert.deepEqual(phraseEvents(domApp.id).map((note) => (note.interval + 7) % 12), [5, 7, 9, 0, 9, 11, 2, 5]);
+  assert.deepEqual(phraseEvents(domApp.id).map((note) => ((note.interval + 7) % 12 + 12) % 12), [5, 7, 9, 0, 9, 11, 2, 5]);
 });
 
 test("quality changes preserve chromatic approaches instead of blindly transposing", () => {

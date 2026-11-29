@@ -151,6 +151,12 @@ test("Special licks compute accurate relative shapes, degrees, and session label
   assert.equal(check("lg:halfdim").compact, "♭5 Lyd / ø7");
   assert.equal(check("lg:dominant-flat-nine").compact, "♭2 Lyd / 7♭9");
 
+  assert.equal(check("bb:major-home").compact, "5 maj / maj7");
+  assert.equal(check("bb:minor-home").compact, "4 maj / m7");
+  assert.equal(check("bb:dominant").compact, "1 dom / 7");
+  assert.equal(check("bb:lydian-major").compact, "2 maj / maj7");
+  assert.equal(check("bb:minor-from-flat-third").compact, "♭7 maj / m7");
+
   assert.equal(check("south-of-the-river-opening:lydian-major").compact, "5△7 / maj7");
   assert.equal(check("south-of-the-river-opening:minor-home").compact, "♭7△7 / m7");
   assert.equal(check("south-of-the-river-opening:dominant-sus").compact, "4△7 / 7sus");

@@ -430,24 +430,24 @@ export function extendedApplicationDefinitions(licks, fragments) {
     ],
   );
 
-  // 26. Bread and Butter upper structures.
+  // 26. Bread and Butter upper structures (rooted on the opening 1235 cell).
   one(
     "bb",
     "lydian-major",
-    "Lydian major from fifth",
-    "Play the major shape from the fifth of Imaj7 for a modern 9–3–♯11–13–5–7–9 Lydian line.",
+    "Lydian major from second",
+    "Play the major shape from the second of Imaj7 for a modern 9–3–♯11–13–5–7–9 Lydian line.",
     "Lydian major vamp",
-    5,
+    10,
     "major",
     { qualities: MAJ_LYDIAN, quality: "major7b5" },
   );
   one(
     "bb",
     "minor-from-flat-third",
-    "Minor 7 from flat third",
-    "Play the major shape from the minor third of a minor chord for a ♭7–1–9–11–♭3–5–♭7 Dorian line.",
+    "Minor 7 from flat seventh",
+    "Play the major shape from the flat seventh of a minor chord for a ♭7–1–9–11–♭3–5–♭7 Dorian line.",
     "Dorian minor vamp",
-    9,
+    2,
     "minor",
     { qualities: MIN_DORIAN, quality: "minor7" },
   );

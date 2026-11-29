@@ -256,11 +256,11 @@ export function workbookApplicationDefinitions(licks, fragments) {
   one("fe", "minor-home", "Minor enclosure", "Use the same leading-tone enclosure for a melodic-minor sound.", 0, "minor");
   one("fe", "dominant", "Dominant enclosure", "Use the root enclosure in the dominant context shown in the solo example.", 0, "dominant", source("fe"), 4, { qualities: DOM_MIXOLYDIAN_NO_B13 });
 
-  // 26. C BB over Dm7 is a whole step BELOW the chord root; G7 needs a new second cell.
-  one("bb", "major-home", "Major home", "Use the original 1235 plus major-seventh arpeggio combination.", 0, "major");
-  one("bb", "minor-home", "Minor seventh", "Use the original shape from the minor chord's flat seventh.", 2, "minor", source("bb"), 4, { qualities: MIN_DORIAN });
+  // 26. Rehomed on its opening 1235 cell: G BB over Cmaj7 (from 5th) and Dm7 (from 4th); G7 adapts the second half.
+  one("bb", "major-home", "Major home", "Use the original shape from the major chord's fifth (1235 on the fifth into the tonic major-seventh arpeggio).", 5, "major");
+  one("bb", "minor-home", "Minor seventh", "Use the original shape from the minor chord's fourth.", 7, "minor", source("bb"), 4, { qualities: MIN_DORIAN });
   one("bb", "dominant", "Dominant seventh", "Use the flat-seventh 1235 cell, then replace the second half with a half-diminished arpeggio.", 0, "dominant",
-    withPitches(source("bb"), [10, 12, 14, 17, 14, 16, 19, 22]), 4, { qualities: DOM_MIXOLYDIAN_4 });
+    withPitches(source("bb"), [-2, 0, 2, 5, 2, 4, 7, 10]), 4, { qualities: DOM_MIXOLYDIAN_4 });
 
   // 27. Engraved F LG / G13 and Ab LG / Dø7 determine the actual grip roots.
   one("lg", "lydian", "Lydian major", "Use the grip on its own major sharp-eleven sound.", 0, "major");

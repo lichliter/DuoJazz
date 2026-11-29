@@ -132,6 +132,15 @@ test("Chromatic Landing cues the major arpeggio over the Autumn Leaves ii–V", 
   assert.deepEqual(dirs(phraseMEI(getKey("Ab"), "trombone", "south-of-the-river-climb-and-landing-learn")), ["Think A♭"]);
 });
 
+test("Bread and Butter cues its opening 1235 cell in Learn and over charts", () => {
+  assert.deepEqual(dirs(phraseMEI(getKey("Ab"), "trombone", "bb-learn")), ["Think A♭"]);
+  assert.deepEqual(dirs(phraseMEI(getKey("Ab"), "trumpet", "bb-learn")), ["Think B♭"]);
+  assert.deepEqual(dirs(landingMEI(getKey("Eb"), "trombone", "bb-four")), ["Think B♭"]);
+  assert.deepEqual(dirs(landingMEI(getKey("C"), "trombone", "bb-st-thomas")), ["Think G"]);
+  const autumnMajor = landingMEI(getKey("G"), "trombone", "practice-bb-major-home-autumn-leaves");
+  assert.deepEqual(dirs(autumnMajor), ["Think F", "Think B♭"]);
+});
+
 test("phrase MEI is bass clef with the Learn chord and the cell pitches", () => {
   const mei = phraseMEI(getKey("G"), "concert", "minor-home");
   assert.equal(clefShape(mei), "F");
