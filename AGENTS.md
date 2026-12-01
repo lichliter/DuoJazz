@@ -12,13 +12,13 @@ Use this three-role workflow for non-trivial changes in this repository:
 
 | Role | Provider / Model (`delegate_task`) | Responsibility |
 | --- | --- | --- |
-| **Orchestrator** | **Gemini 4 Neon via Cursor** (`cursor` / `gemini-4-neon`, top-level thread) | Scope the task, inspect code/state, write clear briefs, coordinate worker & reviewer passes, fix small/surgical findings directly, run final verification & browser captures, commit/merge, and report to the user. |
+| **Orchestrator** | **Gemini 4 Neon via Antigravity** (`antigravity` / `gemini-4-neon`, top-level thread) | Scope the task, inspect code/state, write clear briefs, coordinate worker & reviewer passes, fix small/surgical findings directly, run final verification & browser captures, commit/merge, and report to the user. |
 | **Implementation Worker** | **Grok 4.7 via Cursor** (`cursor` / `grok-4.7`, `role: "implementation"`) | Implement features, refactors, bug fixes, tests, and multi-item review remediation. |
 | **Reviewer** | **GPT-6.2 Astra** (`gpt-6.2-astra` via the active Codex provider instance from `orchestrator_capabilities`, currently `codex_8c42057c-28cd-4092-8025-405afdb86088` / `ChatGPT - Personal`, `role: "review"`) | Independent, adversarial code review; verifies music/audio invariants, localStorage/auth/PWA behavior, edge cases, tests, and gives final sign-off (`Sign-off: pass` or itemized findings). |
 
 ### Execution Loop
 
-1. **Scope & Prepare (Gemini 4 Neon via Cursor):**
+1. **Scope & Prepare (Gemini 4 Neon via Antigravity):**
    - Read the relevant files and confirm `git status` / branch.
    - Call `orchestrator_capabilities` once per thread before the first `delegate_task` to confirm `cursor` (`grok-4.7`) and the active Codex provider instance (`gpt-6.2-astra`) are available. Do not silently substitute another provider/model if Grok or Astra is unavailable—report the issue to the user instead.
 
