@@ -6,6 +6,45 @@ Skills in `.agents/skills/`:
 - [Lick Builder](.agents/skills/lick-builder/SKILL.md) — new licks, dictated musical ideas, and lick corrections or integrations. Keep the user's confirmed adaptation distinct from any original recording.
 - [Verify App](.agents/skills/verify-app/SKILL.md) — browser verification, mocked auth / guest mode, viewport checks, and screenshot/video captures.
 
+## Multi-Agent Workflow (Gemini 4 Neon Orchestrator → Grok 4.7 Worker → Astra Reviewer)
+
+Use this three-role workflow for non-trivial changes in this repository:
+
+| Role | Provider / Model (`delegate_task`) | Responsibility |
+| --- | --- | --- |
+| **Orchestrator** | **Gemini 4 Neon via Cursor** (`cursor` / `gemini-4-neon`, top-level thread) | Scope the task, inspect code/state, write clear briefs, coordinate worker & reviewer passes, fix small/surgical findings directly, run final verification & browser captures, commit/merge, and report to the user. |
+| **Implementation Worker** | **Grok 4.7 via Cursor** (`cursor` / `grok-4.7`, `role: "implementation"`) | Implement features, refactors, bug fixes, tests, and multi-item review remediation. |
+| **Reviewer** | **GPT-6.2 Astra** (`gpt-6.2-astra` via the active Codex provider instance from `orchestrator_capabilities`, currently `codex_8c42057c-28cd-4092-8025-405afdb86088` / `ChatGPT - Personal`, `role: "review"`) | Independent, adversarial code review; verifies music/audio invariants, localStorage/auth/PWA behavior, edge cases, tests, and gives final sign-off (`Sign-off: pass` or itemized findings). |
+
+### Execution Loop
+
+1. **Scope & Prepare (Gemini 4 Neon via Cursor):**
+   - Read the relevant files and confirm `git status` / branch.
+   - Call `orchestrator_capabilities` once per thread before the first `delegate_task` to confirm `cursor` (`grok-4.7`) and the active Codex provider instance (`gpt-6.2-astra`) are available. Do not silently substitute another provider/model if Grok or Astra is unavailable—report the issue to the user instead.
+
+2. **Implement (Grok 4.7):**
+   - For substantive code changes, delegate to Grok 4.7 via `delegate_task` with:
+     - `role: "implementation"`
+     - `target: { providerInstanceId: "cursor", model: "grok-4.7" }`
+   - Provide a self-contained brief: goal, target files, music/UI/PWA invariants, acceptance criteria, and required checks (`npm test`, `npm run lint`, and `npm run release` when app or asset files change).
+   - For trivial one-file edits or small surgical fixes, the orchestrator may edit directly without spawning a worker.
+
+3. **Review (Astra):**
+   - Once implementation passes checks, delegate a review to Astra via `delegate_task` with:
+     - `role: "review"`
+     - `target: { providerInstanceId: "<active-codex-instance-id>", model: "gpt-6.2-astra", options: [{ id: "reasoningEffort", value: "high" }] }` (currently `codex_8c42057c-28cd-4092-8025-405afdb86088`).
+   - Give Astra the brief, changed files/diff, and test results, and ask for a strict verdict: either `Sign-off: pass` or concrete, severity-ranked findings with file/line references.
+
+4. **Remediate & Re-verify:**
+   - **Small review findings:** Orchestrator (Gemini 4 Neon) fixes directly and re-runs checks.
+   - **Substantial or multi-item findings:** Delegate a fresh fix pass to Grok 4.7 (`cursor` / `grok-4.7`) with the exact itemized Astra findings.
+   - **Re-check:** Always launch a **new** `delegate_task` to Astra (`gpt-6.2-astra`) with the prior findings and updated diff (never send follow-ups to a finished review thread via `t3_thread_send`). Repeat until Astra returns `Sign-off: pass`.
+
+### Delegation Rules
+
+- If you are running as a delegated child agent (Grok worker or Astra reviewer), perform your assigned task yourself—do not spawn nested delegates unless explicitly instructed.
+- Let async `delegate_task` runs complete via reactive wakeup; do not poll with `task_status` or `sleep`.
+
 ## Development
 
 - Plain HTML, CSS, and JavaScript ES modules; no framework, bundler, or npm dependencies.
