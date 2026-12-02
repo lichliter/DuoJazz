@@ -1043,6 +1043,28 @@ test("a meter change on an unreadable bar still carries forward to later bars", 
   assert.equal(normalized.ok, true);
   assert.equal(auditVariant(normalized.form, fourBeat).matches.length, 0);
   assert.deepEqual(auditVariant(normalized.form, threeBeat).matches.map((spot) => spot.bar), [3]);
+
+  const missingChordsForm = {
+    meter: "4/4",
+    bars: [
+      { chords: [chord(0, "major7")] },
+      { timeSignature: "3/4" },
+      { chords: [{ intervalFromTonic: 0, quality: "minor7" }] },
+    ],
+  };
+  assert.equal(auditVariant(missingChordsForm, fourBeat).matches.length, 0);
+  assert.deepEqual(auditVariant(missingChordsForm, threeBeat).matches.map((spot) => spot.bar), [3]);
+
+  const normalizedMissing = normalizeCompiledTune({
+    id: "meter-carry-missing-chords",
+    title: "Meter carry missing chords",
+    meter: "4/4",
+    sections: [{ label: "A", bars: missingChordsForm.bars }],
+  });
+  assert.equal(normalizedMissing.ok, true);
+  assert.deepEqual(normalizedMissing.form.chart.barSpans.map((span) => span.beats), [4, 3, 3]);
+  assert.equal(auditVariant(normalizedMissing.form, fourBeat).matches.length, 0);
+  assert.deepEqual(auditVariant(normalizedMissing.form, threeBeat).matches.map((spot) => spot.bar), [3]);
 });
 
 test("slash-bass membership uses quality-specific tones and rejects natural 5th under 7alt", () => {

@@ -278,7 +278,14 @@ function writtenDecision(expected, actual, anchor) {
 
 function readBarRecord(bar, inheritedBeats, inheritedMeter = null) {
   const read = barChords(bar);
-  if (!read) return { ok: false, reason: "unreadable" };
+  if (!read) {
+    const rawMeter = bar && typeof bar === "object" ? (bar.meter ?? bar.timeSignature ?? null) : null;
+    const rawBeats = bar && typeof bar === "object" ? finiteNumber(bar.beatsPerBar ?? bar.beats) : null;
+    const meter = readMeter(rawMeter);
+    const meterBeats = meterQuarterBeats(meter);
+    const declared = rawBeats ?? (meterBeats != null ? meterBeats : inheritedBeats);
+    return { ok: false, reason: "unreadable", declared, meter: meter?.text ?? null };
+  }
   const meter = readMeter(read.meter);
   const meterBeats = meterQuarterBeats(meter);
   const declared = read.beatsPerBar ?? (meterBeats != null ? meterBeats : inheritedBeats);
