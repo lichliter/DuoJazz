@@ -24,8 +24,8 @@ import {
   WORKBOOK_TRACK_FORMS,
   WORKBOOK_TRACK_APPLICATIONS,
 } from "./workbook-tracks.js";
-import { buildPracticeCatalog } from "./practice-catalog.js";
-import { buildChordToneExercises } from "./chord-tones.js";
+import { buildPracticeCatalog, matchChartPracticeChoices } from "./practice-catalog.js";
+import { buildChordToneExercises, buildChartChordToneModule } from "./chord-tones.js";
 import { CUSTOM_LICKS } from "./licks/custom-licks.js";
 import { extendedApplicationDefinitions } from "./extended-applications.js";
 
@@ -1463,6 +1463,10 @@ export const CHART_LIBRARY = PRACTICE_CATALOG.charts.map(chart => {
   const form = lesson && formById(applicationById(lesson.applicationId).formId);
   return form ? { ...chart, composer: EXCERPT_COMPOSERS[chart.id] ?? chart.composer, key: lesson.defaultKeyId, keyQuality: form.keyQuality, excerpt: true, sections: [{ bars: form.bars.map(bar => bar.chords ?? bar) }] } : null;
 }).filter(Boolean);
+const builtInChartIds = new Set(CHART_LIBRARY.map((chart) => chart.id));
+const chartsById = new Map(CHART_LIBRARY.map((chart) => [chart.id, chart]));
+const dynamicChartRecords = new Map();
+const registrationJobs = new Map();
 const chartTones = buildChordToneExercises(CHART_LIBRARY);
 export const CHART_MODULES = chartTones.chartModules;
 // The foundation definitions were already registered above.
@@ -1478,6 +1482,127 @@ moduleIndex = new Map([
   ...CHART_MODULES.map((module) => [module.id, module]),
   [TUNE_SECTION.id, TUNE_SECTION],
 ]);
+
+export function isBuiltInChart(id) {
+  return builtInChartIds.has(id);
+}
+
+export function chartById(id) {
+  return chartsById.get(id) ?? null;
+}
+
+function insertPracticeChartSummary(chart) {
+  if (PRACTICE_CATALOG.charts.some((item) => item.id === chart.id)) return;
+  const summary = { id: chart.id, title: chart.title };
+  const index = PRACTICE_CATALOG.charts.findIndex((item) => item.title.localeCompare(summary.title) > 0);
+  if (index < 0) PRACTICE_CATALOG.charts.push(summary);
+  else PRACTICE_CATALOG.charts.splice(index, 0, summary);
+}
+
+function removeWhere(list, ids) {
+  if (!ids.size) return;
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (ids.has(list[index]?.id)) list.splice(index, 1);
+  }
+}
+
+async function registerDynamicChartNow(chart) {
+  if (chartsById.has(chart.id)) {
+    const existing = CHART_MODULES.find((item) => item.id === `chart-${chart.id}`);
+    if (existing) return existing;
+  }
+  const tones = buildChartChordToneModule(chart);
+  const practice = await matchChartPracticeChoices(chart, {
+    groups: PRACTICE_CATALOG.groups,
+    licks: LICKS,
+    modules: MODULES,
+    forms: FORMS,
+  });
+  if (chartsById.has(chart.id)) {
+    const existing = CHART_MODULES.find((item) => item.id === `chart-${chart.id}`);
+    if (existing) return existing;
+  }
+  CHART_LIBRARY.push(chart);
+  chartsById.set(chart.id, chart);
+  CHART_MODULES.push(tones.module);
+  insertPracticeChartSummary(chart);
+  for (const lick of tones.licks) toneLickIndex.set(lick.id, lick);
+  Object.assign(FORMS, tones.forms);
+  if (practice.form) {
+    FORMS[practice.form.id] = practice.form;
+    PRACTICE_CATALOG.forms[practice.form.id] = practice.form;
+  }
+  const applications = [...tones.applications, ...practice.applications];
+  ALL_APPLICATIONS.push(...applications);
+  for (const app of applications) applicationIndex.set(app.id, app);
+  PRACTICE_CATALOG.applications.push(...practice.applications);
+  const lessons = [...tones.lessons, ...practice.lessons];
+  LESSONS.push(...lessons);
+  for (const lesson of lessons) lessonIndex.set(lesson.id, lesson);
+  PRACTICE_CATALOG.lessons.push(...practice.lessons);
+  moduleIndex.set(tones.module.id, tones.module);
+  for (const [groupId, choices] of Object.entries(practice.choicesByGroupId)) {
+    const group = PRACTICE_CATALOG.groups.find((item) => item.id === groupId);
+    if (!group) continue;
+    for (const choice of choices) {
+      if (group.choices.some((item) => item.chartId === choice.chartId && item.variantId === choice.variantId)) continue;
+      group.choices.push(choice);
+    }
+  }
+  dynamicChartRecords.set(chart.id, {
+    moduleId: tones.module.id,
+    lessonIds: new Set(lessons.map((lesson) => lesson.id)),
+    applicationIds: new Set(applications.map((app) => app.id)),
+    formIds: new Set([...Object.keys(tones.forms), practice.form?.id].filter(Boolean)),
+    lickIds: new Set(tones.licks.map((lick) => lick.id)),
+  });
+  return tones.module;
+}
+
+export function registerDynamicChart(chart) {
+  if (!chart?.id) throw new Error("Missing chart id");
+  if (chartsById.has(chart.id)) {
+    const existing = CHART_MODULES.find((item) => item.id === `chart-${chart.id}`);
+    if (existing) return Promise.resolve(existing);
+  }
+  const pending = registrationJobs.get(chart.id);
+  if (pending) return pending;
+  const job = registerDynamicChartNow(chart).finally(() => registrationJobs.delete(chart.id));
+  registrationJobs.set(chart.id, job);
+  return job;
+}
+
+export function unregisterDynamicChart(id) {
+  if (builtInChartIds.has(id)) return false;
+  const record = dynamicChartRecords.get(id);
+  if (!record) return false;
+  dynamicChartRecords.delete(id);
+  const libraryIndex = CHART_LIBRARY.findIndex((chart) => chart.id === id);
+  if (libraryIndex >= 0) CHART_LIBRARY.splice(libraryIndex, 1);
+  chartsById.delete(id);
+  const moduleIndexInList = CHART_MODULES.findIndex((item) => item.id === record.moduleId);
+  if (moduleIndexInList >= 0) CHART_MODULES.splice(moduleIndexInList, 1);
+  moduleIndex.delete(record.moduleId);
+  removeWhere(LESSONS, record.lessonIds);
+  removeWhere(PRACTICE_CATALOG.lessons, record.lessonIds);
+  removeWhere(ALL_APPLICATIONS, record.applicationIds);
+  removeWhere(PRACTICE_CATALOG.applications, record.applicationIds);
+  for (const lessonId of record.lessonIds) lessonIndex.delete(lessonId);
+  for (const applicationId of record.applicationIds) applicationIndex.delete(applicationId);
+  for (const formId of record.formIds) {
+    delete FORMS[formId];
+    delete PRACTICE_CATALOG.forms[formId];
+  }
+  for (const lickId of record.lickIds) toneLickIndex.delete(lickId);
+  const summaryIndex = PRACTICE_CATALOG.charts.findIndex((chart) => chart.id === id);
+  if (summaryIndex >= 0) PRACTICE_CATALOG.charts.splice(summaryIndex, 1);
+  for (const group of PRACTICE_CATALOG.groups) {
+    if (group.choices.some((choice) => choice.chartId === id)) {
+      group.choices = group.choices.filter((choice) => choice.chartId !== id);
+    }
+  }
+  return true;
+}
 
 export function lickById(id) {
   return toneLickIndex.get(id) ?? lickIndex?.get(id) ?? LICKS.find((lick) => lick.id === id) ?? LICKS[0];
@@ -1522,12 +1647,111 @@ export function lickTotalBeats(lick) {
   return lick.elements.reduce((sum, el) => sum + el.beats, 0);
 }
 
+function barBeatLength(bar) {
+  const chords = Array.isArray(bar) ? bar : bar?.chords;
+  if (Array.isArray(chords) && chords.length) {
+    let any = false;
+    let sum = 0;
+    for (const chord of chords) {
+      if (Number.isFinite(chord?.durationBeats)) {
+        any = true;
+        sum += chord.durationBeats;
+      }
+    }
+    if (any) return sum;
+  }
+  if (bar && !Array.isArray(bar) && Number.isFinite(bar.beats) && bar.beats > 0) return bar.beats;
+  return 4;
+}
+
+/** Cumulative quarter-note start and length of each bar. A bar with no chord durations uses `bar.beats` or 4. */
+export function formBarStarts(form) {
+  let beat = 0;
+  return (form?.bars ?? []).map((bar) => {
+    const beats = barBeatLength(bar);
+    const row = { start: beat, beats };
+    beat += beats;
+    return row;
+  });
+}
+
+/**
+ * Shared quarter length when every bar is the same size, snapped to 4 when the
+ * chart is 4/4. Mixed meters return null so callers walk `formBarStarts`.
+ */
+export function formMeterBeats(form) {
+  const starts = formBarStarts(form);
+  if (!starts.length) return 4;
+  const len = starts[0].beats;
+  if (!(len > 0)) return null;
+  for (let index = 0; index < starts.length; index += 1) {
+    if (Math.abs(starts[index].beats - len) > 1e-4) return null;
+    if (Math.abs(starts[index].start - index * len) > 1e-4) return null;
+  }
+  if (Math.abs(len - 4) <= 1e-4) return 4;
+  const rounded = Math.round(len);
+  return Math.abs(len - rounded) <= 1e-4 ? rounded : len;
+}
+
+/** Beat where 1-based `barNumber` begins, including bars past the written form. */
+export function barBeatStart(form, barNumber) {
+  const index = Math.max(1, Number(barNumber) || 1) - 1;
+  const meter = formMeterBeats(form);
+  if (meter) return index * meter;
+  const starts = formBarStarts(form);
+  if (index < starts.length) return starts[index].start;
+  if (!starts.length) return index * 4;
+  const last = starts[starts.length - 1];
+  const step = last.beats > 0 ? last.beats : 4;
+  return last.start + last.beats + (index - starts.length) * step;
+}
+
+/** 1-based bar containing `beat`. Negatives stay in bar 1. Matches floor((beat+ε)/4)+1 on 4/4. */
+export function barNumberAtBeat(form, beat) {
+  if (!(beat >= 0)) return 1;
+  const meter = formMeterBeats(form);
+  if (meter) return Math.floor((beat + 1e-9) / meter) + 1;
+  const starts = formBarStarts(form);
+  const probe = beat + 1e-9;
+  for (let index = 0; index < starts.length; index += 1) {
+    if (probe < starts[index].start + starts[index].beats) return index + 1;
+  }
+  if (!starts.length) return Math.floor(probe / 4) + 1;
+  const last = starts[starts.length - 1];
+  const step = last.beats > 0 ? last.beats : 4;
+  return starts.length + Math.floor((probe - (last.start + last.beats)) / step) + 1;
+}
+
+function mixedSpanBars(form, start, end) {
+  const starts = formBarStarts(form);
+  let first = null;
+  let last = null;
+  for (let index = 0; index < starts.length; index += 1) {
+    const barStart = starts[index].start;
+    const barEnd = barStart + starts[index].beats;
+    if (start < barEnd - 1e-6 && end > barStart + 1e-6) {
+      first = first ?? index + 1;
+      last = index + 1;
+    }
+  }
+  if (first == null) return [1];
+  const bars = [];
+  for (let bar = first; bar <= last; bar += 1) bars.push(bar);
+  return bars;
+}
+
 export function formBarCount(form) {
   return form.bars.length;
 }
 
 export function formBeats(form) {
-  return formBarCount(form) * 4;
+  const count = formBarCount(form);
+  const meter = formMeterBeats(form);
+  if (meter) return count * meter;
+  const starts = formBarStarts(form);
+  if (!starts.length) return 0;
+  const last = starts[starts.length - 1];
+  return last.start + last.beats;
 }
 
 export function learnBeatsFor(applicationId) {
@@ -1605,15 +1829,25 @@ export function elementsForSpot(app, spot, nextSpot) {
 
 export function phraseSpanBars(applicationId) {
   const app = applicationById(applicationId);
+  const form = formById(app.formId);
+  const meter = formMeterBeats(form);
   const spots = spotsFor(applicationId);
   const bars = new Set();
   spots.forEach((spot, index) => {
     const { elements, pickupBeats } = elementsForSpot(app, spot, spots[index + 1]);
     const sounding = elements.reduce((sum, el) => sum + el.beats, 0);
-    const start = (spot.bar - 1) * 4 + (spot.beatOffset ?? 0) - (pickupBeats || 0);
+    const start = (meter ? (spot.bar - 1) * meter : barBeatStart(form, spot.bar)) + (spot.beatOffset ?? 0) - (pickupBeats || 0);
     const end = start + sounding;
-    const firstBar = Math.max(1, Math.floor((start + 1e-6) / 4) + 1);
-    const lastBar = Math.max(firstBar, Math.ceil((end - 1e-6) / 4));
+    let firstBar;
+    let lastBar;
+    if (meter) {
+      firstBar = Math.max(1, Math.floor((start + 1e-6) / meter) + 1);
+      lastBar = Math.max(firstBar, Math.ceil((end - 1e-6) / meter));
+    } else {
+      const covered = mixedSpanBars(form, start, end);
+      firstBar = covered[0] ?? 1;
+      lastBar = covered[covered.length - 1] ?? firstBar;
+    }
     for (let bar = firstBar; bar <= lastBar; bar += 1) bars.add(bar);
   });
   return [...bars].sort((a, b) => a - b);
@@ -1621,7 +1855,9 @@ export function phraseSpanBars(applicationId) {
 
 export function spotNoteRange(app, spot, nextSpot) {
   const { elements, pickupBeats } = elementsForSpot(app, spot, nextSpot);
-  const origin = (spot.bar - 1) * 4 + (spot.beatOffset ?? 0) - (pickupBeats || 0);
+  const form = formById(app.formId);
+  const meter = formMeterBeats(form);
+  const origin = (meter ? (spot.bar - 1) * meter : barBeatStart(form, spot.bar)) + (spot.beatOffset ?? 0) - (pickupBeats || 0);
   let beat = origin;
   let start = null;
   let end = origin;

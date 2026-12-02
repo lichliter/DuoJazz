@@ -617,7 +617,7 @@ export function formatSessionApplicationLabel(
  * Pass `harmony: false` to skip labels, or `describeHarmony` to replace the labeler.
  */
 export async function scanCatalogCoverage(input = {}) {
-  const { matchCatalog } = await import("../tools/catalog-match.mjs");
+  const { matchCatalog } = await import("./catalog-match.js");
   if (input.harmony === false || input.describeHarmony) return matchCatalog(input);
   return matchCatalog({ ...input, describeHarmony: describeApplicationHarmony });
 }

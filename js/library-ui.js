@@ -24,9 +24,12 @@ function button(label, action, className = 'library-action') {
   return node;
 }
 
+const CHART_ROW_HEIGHT = 64;
+const CHART_OVERSCAN = 8;
+
 export function setupLibraryPicker({
   modules, charts, getRotation, getProgress, onEnrollment, onPick, currentId,
-  engravePreview, previewAudio, chartKeyLabel,
+  engravePreview, previewAudio, chartKeyLabel, loadBrowseCharts, onNavigation,
 }) {
   const dialog = document.getElementById('quick-view');
   const list = document.getElementById('quick-view-list');
@@ -40,12 +43,17 @@ export function setupLibraryPicker({
   const categoryToolbar = breadcrumbs.parentElement;
   const tabs = [...dialog.querySelectorAll('[data-library-tab]')];
   const licks = modules.filter(item => item.id !== 'chord-tones');
-  const sortedCharts = [...charts].sort((a, b) => a.title.localeCompare(b.title));
   let type = 'licks';
   let browsing = false;
   let category = null;
   let activePlay = null;
   let revealedRow = null;
+  let closingForPick = false;
+  let browseCharts = null;
+  let browseState = 'idle';
+  let chartBrowse = null;
+  let chartScrollFrame = 0;
+  let chartScrollListening = false;
 
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -67,16 +75,122 @@ export function setupLibraryPicker({
   }
   previewAudio.onEnded = stop;
 
-  function openItem(item) {
-    if (type === 'charts' && !getRotation(type).includes(item.id)) return;
+  function openItem(item, { preview = false } = {}) {
     stop();
+    closingForPick = true;
     dialog.close();
-    onPick(type, item.id);
+    onPick(type, item.id, { preview });
   }
 
   function updateMembership(item, enrolled) {
-    onEnrollment(type, item.id, enrolled);
+    onEnrollment(type, item.id, enrolled, item);
     status.textContent = `${item.name ?? item.title} ${enrolled ? 'added to' : 'removed from'} My Rotation.`;
+  }
+
+  function chartItems() {
+    return browseState === 'ready' && browseCharts ? browseCharts : charts;
+  }
+
+  function chartHaystack(item) {
+    const label = typeof chartKeyLabel === 'function' ? chartKeyLabel(item) : '';
+    const base = item.haystack
+      || [item.name ?? item.title, item.composer, item.style, item.key, item.keyQuality, item.keyLabel, item.keyName]
+        .filter(Boolean)
+        .join(' ');
+    return [base, label].filter(Boolean).join(' ').toLocaleLowerCase();
+  }
+
+  function noteNavigation() {
+    onNavigation?.();
+  }
+
+  function retryOfflineBrowse() {
+    if (type === 'charts' && browseState === 'offline') browseState = 'idle';
+  }
+
+  function unbindChartScroll() {
+    if (chartScrollFrame) {
+      globalThis.cancelAnimationFrame?.(chartScrollFrame);
+      chartScrollFrame = 0;
+    }
+    if (chartScrollListening) {
+      list.removeEventListener('scroll', onChartListScroll);
+      chartScrollListening = false;
+    }
+    chartBrowse = null;
+  }
+
+  function chartWindowSize() {
+    const viewport = list.clientHeight || (CHART_ROW_HEIGHT * 12);
+    return Math.ceil(viewport / CHART_ROW_HEIGHT) + CHART_OVERSCAN * 2;
+  }
+
+  function chartWindowBounds(count) {
+    const size = chartWindowSize();
+    let start = Math.max(0, Math.floor((list.scrollTop || 0) / CHART_ROW_HEIGHT) - CHART_OVERSCAN);
+    let end = Math.min(count, start + size);
+    if (end - start < size) start = Math.max(0, end - size);
+    end = Math.min(count, start + size);
+    return [start, end];
+  }
+
+  function paintChartWindow() {
+    if (!chartBrowse) return;
+    const { matches, progress, offline } = chartBrowse;
+    const [start, end] = chartWindowBounds(matches.length);
+    if (chartBrowse.start === start && chartBrowse.end === end && list.querySelector('.library-chart-row')) return;
+    chartBrowse.start = start;
+    chartBrowse.end = end;
+    const focusLabel = globalThis.document?.activeElement?.getAttribute?.('aria-label') ?? '';
+    const top = element('div', 'library-chart-spacer');
+    top.style.height = `${start * CHART_ROW_HEIGHT}px`;
+    const bottom = element('div', 'library-chart-spacer');
+    bottom.style.height = `${Math.max(0, matches.length - end) * CHART_ROW_HEIGHT}px`;
+    const rows = matches.slice(start, end).map(item => exploreItem(
+      item,
+      getRotation(type).includes(item.id),
+      progress[item.id],
+      null,
+    ));
+    const nodes = [];
+    if (offline) nodes.push(element('p', 'help library-browse-status', 'Offline · showing saved charts'));
+    nodes.push(top, ...rows, bottom);
+    list.replaceChildren(...nodes);
+    if (!focusLabel) return;
+    const next = [...list.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === focusLabel);
+    next?.focus();
+  }
+
+  function onChartListScroll() {
+    if (chartScrollFrame || !chartBrowse) return;
+    const schedule = globalThis.requestAnimationFrame ?? (fn => fn());
+    chartScrollFrame = schedule(() => {
+      chartScrollFrame = 0;
+      paintChartWindow();
+    }) || 0;
+  }
+
+  function renderVirtualCharts(matches, progress) {
+    chartBrowse = { matches, progress, offline: browseState === 'offline', start: -1, end: -1 };
+    if (!chartScrollListening) {
+      list.addEventListener('scroll', onChartListScroll);
+      chartScrollListening = true;
+    }
+    paintChartWindow();
+  }
+
+  function requestBrowseCharts() {
+    if (browseState === 'ready' || browseState === 'loading' || typeof loadBrowseCharts !== 'function') return;
+    browseState = 'loading';
+    void Promise.resolve().then(() => loadBrowseCharts()).then(result => {
+      browseCharts = result?.charts ?? [];
+      browseState = 'ready';
+      if (dialog.open && browsing && type === 'charts') render();
+    }).catch(() => {
+      browseState = 'offline';
+      status.textContent = 'Offline · showing saved charts';
+      if (dialog.open && browsing && type === 'charts') render();
+    });
   }
 
   function actionsFor(item, enrolled, progress, moveItem) {
@@ -253,6 +367,7 @@ export function setupLibraryPicker({
   function exploreItem(item, enrolled, progress, addedSection) {
     const isLick = type === 'licks';
     const row = element(isLick ? 'article' : 'div', isLick ? 'library-lick-card' : 'library-chart-row');
+    let chartPick = null;
     if (isLick) {
       const staff = element('div', 'library-staff');
       staff.dataset.lick = item.id;
@@ -265,9 +380,17 @@ export function setupLibraryPicker({
       row.append(heading, staff);
       observer.observe(staff);
     } else {
-      row.append(itemCopy(item));
+      chartPick = button('', () => openItem(item, { preview: !enrolled }), 'library-chart-open');
+      chartPick.append(itemCopy(item));
+      chartPick.setAttribute('aria-label', `${enrolled ? 'Open' : 'Preview'} ${item.name ?? item.title}`);
+      row.append(chartPick);
     }
     row.append(actionsFor(item, enrolled, progress, selected => {
+      if (chartPick) {
+        chartPick.onclick = () => openItem(item, { preview: !selected });
+        chartPick.setAttribute('aria-label', `${selected ? 'Open' : 'Preview'} ${item.name ?? item.title}`);
+      }
+      if (!addedSection) return;
       if (selected) addedSection.append(row);
       else addedSection.before(row);
       addedSection.hidden = addedSection.childElementCount === 1;
@@ -279,6 +402,7 @@ export function setupLibraryPicker({
     // A settings refresh or navigation can replace the button for an active preview.
     stop();
     observer.disconnect();
+    unbindChartScroll();
     revealRow(null);
     const query = search.value.trim().toLocaleLowerCase();
     const rotation = getRotation(type);
@@ -297,6 +421,11 @@ export function setupLibraryPicker({
     for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.libraryTab === type));
     search.closest('label').hidden = !browsing;
     search.placeholder = type === 'licks' ? 'Search licks' : 'Search charts';
+    if (browsing && type === 'charts' && browseState === 'idle') requestBrowseCharts();
+    if (browsing && type === 'charts' && browseState === 'loading') {
+      list.replaceChildren(element('p', 'help library-browse-status', 'Loading charts…'));
+      return;
+    }
 
     if (showTiles) {
       list.replaceChildren(...categories.flatMap(([label, ids], index) => {
@@ -316,12 +445,26 @@ export function setupLibraryPicker({
       return;
     }
 
-    const source = type === 'licks' ? (browsing ? licks : modules) : sortedCharts;
+    const source = type === 'licks' ? (browsing ? licks : modules) : chartItems();
     const matches = browsing
-      ? (category?.[1] ?? source).filter(item => [item.name ?? item.title, item.composer].some(text => text?.toLocaleLowerCase().includes(query)))
+      ? (category?.[1] ?? source).filter(item => (
+        type === 'charts'
+          ? !query || chartHaystack(item).includes(query)
+          : [item.name ?? item.title, item.composer].some(text => text?.toLocaleLowerCase().includes(query))
+      ))
       : rotation.map(id => source.find(item => item.id === id)).filter(Boolean);
+    if (browsing && type === 'charts' && browseState === 'offline') {
+      status.textContent = 'Offline · showing saved charts';
+    }
     if (!matches.length) {
-      list.replaceChildren(element('p', 'help library-empty', browsing ? 'No matches. Try another search.' : 'What tunes are you working on?'));
+      const empty = element('p', 'help library-empty', browsing ? 'No matches. Try another search.' : 'What tunes are you working on?');
+      if (browsing && type === 'charts' && browseState === 'offline') {
+        list.replaceChildren(element('p', 'help library-browse-status', 'Offline · showing saved charts'), empty);
+      } else {
+        list.replaceChildren(empty);
+      }
+    } else if (browsing && type === 'charts') {
+      renderVirtualCharts(matches, progress);
     } else if (browsing) {
       const addedSection = element('section', 'library-added-section');
       const heading = element('h3', '', 'Added');
@@ -349,28 +492,32 @@ export function setupLibraryPicker({
   function navigate() {
     category = null;
     search.value = '';
-    render();
     list.scrollTop = 0;
+    render();
   }
 
   search.addEventListener('input', () => {
-    render();
     list.scrollTop = 0;
+    render();
   });
   browseButton.onclick = () => {
     browsing = true;
+    retryOfflineBrowse();
+    noteNavigation();
     navigate();
     if (type === 'licks') void previewAudio.prepare().catch(() => {});
     (type === 'charts' ? search : title).focus();
   };
   backButton.onclick = () => {
     const previousCategory = category?.[0];
+    noteNavigation();
     navigate();
     const tile = [...list.querySelectorAll('.library-tile')].find(item => item.firstChild.textContent === previousCategory);
     (tile ?? title).focus();
   };
   rotationBackButton.onclick = () => {
     browsing = false;
+    noteNavigation();
     navigate();
     browseButton.focus();
   };
@@ -378,6 +525,8 @@ export function setupLibraryPicker({
     tab.onclick = () => {
       if (type === tab.dataset.libraryTab) return;
       type = tab.dataset.libraryTab;
+      if (browsing) retryOfflineBrowse();
+      noteNavigation();
       navigate();
       if (browsing && type === 'licks') void previewAudio.prepare().catch(() => {});
     };
@@ -387,8 +536,12 @@ export function setupLibraryPicker({
   });
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
+    const fromPick = closingForPick;
+    closingForPick = false;
     observer.disconnect();
+    unbindChartScroll();
     stop();
+    if (!fromPick) noteNavigation();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && dialog.open) stop();
@@ -396,8 +549,11 @@ export function setupLibraryPicker({
   return {
     render,
     open(next, { browse = false } = {}) {
+      closingForPick = false;
       type = next;
       browsing = browse;
+      if (browse) retryOfflineBrowse();
+      noteNavigation();
       if (!dialog.open) dialog.showModal();
       navigate();
       if (browse && type === 'licks') void previewAudio.prepare().catch(() => {});

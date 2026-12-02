@@ -1,4 +1,5 @@
 import { workbookApplicationDefinitions } from "./workbook-applications.js";
+import { chordToneQualityFor } from "./chord-tones.js";
 
 const pc = (n) => ((n % 12) + 12) % 12;
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -192,11 +193,12 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
   for (const definition of definitions) {
     const module = modulesById.get(definition.lickId);
     const lick = licksById.get(definition.lickId);
-    const group = { ...definition, id: `${module.id}:${definition.id}`, moduleId: module.id, choices: [], variants: [] };
+    const group = { ...definition, id: `${module.id}:${definition.id}`, definitionId: definition.id, moduleId: module.id, choices: [], variants: [] };
     const prefix = `practice-${module.id}-${definition.id}`;
     const groupCount = moduleGroupCounts.get(module.id) ?? 0;
     moduleGroupCounts.set(module.id, groupCount + 1);
     const sleeve = ["oxblood", "amber", "teal"][groupCount % 3];
+    group.sleeve = sleeve;
     const seenChoiceKeys = new Set();
     const learnedPitches = lick.elements.filter((element) => element.type === "note").map((note) => note.interval);
     const register = (id, form, spots, key, chart, variant, showLickReference) => {
@@ -228,7 +230,15 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
       const form = exampleForm(`${exampleId}-form`, definition, variant, lick.keyQuality);
       forms[form.id] = form;
       register(exampleId, form, [{ bar: 1, beatOffset: 0, anchorInterval: 0, fragment: "full", elements: variant.elements, pickupBeats: variant.pickupBeats, pickup: variant.pickupBeats > 0, variantId: variant.id }], lick.defaultKeyId, null, variant, showLickReference);
-      group.variants.push({ id: variant.id, label: variant.label, page: variant.page ?? definition.page, exampleLessonId: exampleId });
+      group.variants.push({
+        id: variant.id,
+        label: variant.label,
+        page: variant.page ?? definition.page,
+        exampleLessonId: exampleId,
+        pattern: variant.pattern,
+        elements: variant.elements,
+        pickupBeats: variant.pickupBeats ?? 0,
+      });
       // Prefer the lick's existing excerpt where it satisfies the complete rule.
       const visitSource = (source) => {
         const choiceKey = `${variant.id}\0${source.chart.id}`;
@@ -260,13 +270,15 @@ export function chartChoices(group, selectedIds, variantId = group.variants?.[0]
 export const MY_CHARTS_KEY = "duojazz.myCharts.v1";
 export const MY_LICKS_KEY = "duojazz.myLicks.v1";
 
-export function normalizeMyCharts(value, charts) {
+export function normalizeMyCharts(value, charts, { allowUnknown = false } = {}) {
+  if (!Array.isArray(value)) return [];
+  if (allowUnknown) return [...new Set(value.filter((id) => typeof id === "string" && id))];
   const available = new Set(charts.map((chart) => chart.id));
-  return Array.isArray(value) ? [...new Set(value.filter((id) => available.has(id)))] : [];
+  return [...new Set(value.filter((id) => available.has(id)))];
 }
 
-export function loadMyCharts(charts, storage) {
-  try { return normalizeMyCharts(JSON.parse((storage ?? globalThis.localStorage).getItem(MY_CHARTS_KEY)), charts); }
+export function loadMyCharts(charts, storage, options) {
+  try { return normalizeMyCharts(JSON.parse((storage ?? globalThis.localStorage).getItem(MY_CHARTS_KEY)), charts, options); }
   catch { return []; }
 }
 
@@ -278,4 +290,154 @@ export function normalizeMyLicks(value, modules) {
 export function loadMyLicks(modules, storage) {
   try { return normalizeMyLicks(JSON.parse((storage ?? globalThis.localStorage).getItem(MY_LICKS_KEY)), modules); }
   catch { return []; }
+}
+
+function chartSourceBars(chart) {
+  if (Array.isArray(chart?.sections) && chart.sections.length) {
+    const bars = chart.sections.flatMap((section) => section?.bars ?? []);
+    if (bars.length) return bars;
+  }
+  if (Array.isArray(chart?.bars) && chart.bars.length) return chart.bars;
+  return null;
+}
+
+function chordsInBar(bar) {
+  if (Array.isArray(bar)) return bar;
+  if (bar && Array.isArray(bar.chords)) return bar.chords;
+  return [];
+}
+
+function isNoChordSymbol(chord) {
+  if (!chord || typeof chord !== "object") return false;
+  if (chord.nc || chord.quality === "nc") return true;
+  const suffix = typeof chord.suffix === "string" ? chord.suffix.replace(/\./g, "").trim().toUpperCase() : "";
+  return suffix === "NC";
+}
+
+function playbackChord(chord, auditChord) {
+  const source = chord && typeof chord === "object" ? chord : (auditChord ?? {});
+  const durationBeats = Number.isFinite(source.durationBeats) && source.durationBeats > 0
+    ? source.durationBeats
+    : (Number.isFinite(auditChord?.durationBeats) && auditChord.durationBeats > 0 ? auditChord.durationBeats : 4);
+  const fields = { durationBeats };
+  if (source.suffix != null) fields.suffix = source.suffix;
+  if (source.usesFlats != null) fields.usesFlats = source.usesFlats;
+  if (source.spellFrom != null) fields.spellFrom = source.spellFrom;
+  if (source.slashIntervalFromTonic != null) fields.slashIntervalFromTonic = source.slashIntervalFromTonic;
+  if (isNoChordSymbol(source)) return { ...fields, nc: true, quality: "nc" };
+  if (Number.isFinite(source.intervalFromTonic)) fields.intervalFromTonic = source.intervalFromTonic;
+  const written = typeof source.quality === "string" ? source.quality : "";
+  if (written) {
+    fields.quality = written;
+    if (!Number.isFinite(fields.intervalFromTonic)) fields.intervalFromTonic = 0;
+    return fields;
+  }
+  const taught = chordToneQualityFor(source);
+  if (taught) {
+    fields.quality = taught;
+    if (!Number.isFinite(fields.intervalFromTonic)) fields.intervalFromTonic = 0;
+  }
+  return fields;
+}
+
+/** Backing form only. Matching has already finished on the untouched chart. */
+function playbackBars(chart, auditForm) {
+  const source = chartSourceBars(chart);
+  const auditBars = auditForm?.bars ?? [];
+  const aligned = source && source.length === auditBars.length ? source : null;
+  return auditBars.map((bar, index) => {
+    const raw = aligned ? chordsInBar(aligned[index]) : [];
+    const auditChords = chordsInBar(bar);
+    const chords = (raw.length ? raw : auditChords).map((chord, chordIndex) => playbackChord(chord, auditChords[chordIndex]));
+    return { ...bar, chords };
+  });
+}
+
+/** FNV-1a 32-bit, 8 hex chars. Stable suffix for lesson ids that exceed the progress table. */
+function fnv1aHex(value) {
+  let hash = 0x811c9dc5;
+  const text = String(value);
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * Strict one-chart placements against the practice groups already built at startup.
+ * The matcher stays unloaded until a chart is actually matched.
+ */
+export async function matchChartPracticeChoices(chart, { groups = [], licks = [], modules = [], forms = null, tuneForm = null } = {}) {
+  void forms;
+  if (!chart?.id) return { form: null, applications: [], lessons: [], choicesByGroupId: {} };
+  const { normalizeCompiledTune, auditVariant } = await import("./catalog-match.js");
+  const normalized = tuneForm ? { ok: true, form: tuneForm } : normalizeCompiledTune(chart);
+  if (!normalized?.ok || !normalized.form) return { form: null, applications: [], lessons: [], choicesByGroupId: {} };
+  const form = {
+    ...normalized.form,
+    id: normalized.form.id && normalized.form.id !== chart.id ? normalized.form.id : `practice-chart-${chart.id}`,
+    title: chart.title,
+    shortTitle: chart.title,
+    keyQuality: chart.keyQuality ?? normalized.form.keyQuality ?? "major",
+  };
+  const modulesById = new Map(modules.map((module) => [module.id, module]));
+  const licksById = new Map(licks.map((lick) => [lick.id, lick]));
+  const applications = [];
+  const lessons = [];
+  const choicesByGroupId = {};
+  for (const group of groups) {
+    const module = modulesById.get(group.moduleId);
+    if (!module || !group.variants?.length) continue;
+    const definitionId = group.definitionId ?? group.id.slice(String(group.moduleId).length + 1);
+    const lick = licksById.get(group.lickId ?? module.id);
+    const learnedPitches = lick?.elements?.filter((element) => element.type === "note").map((note) => note.interval) ?? [];
+    const choices = [];
+    group.variants.forEach((variant, index) => {
+      if (!variant?.pattern?.length || !variant.elements) return;
+      const audit = auditVariant(form, variant);
+      if (!audit.matches?.length) return;
+      const pitches = variant.elements.filter((element) => element.type === "note").map((note) => note.interval);
+      const showLickReference = pitches.length > 0 && pitches.every((pitch, i) => pitch === learnedPitches[i]);
+      const pickupBeats = variant.pickupBeats ?? 0;
+      const spots = audit.matches.map((spot) => ({
+        bar: spot.bar,
+        beatOffset: spot.beatOffset,
+        anchorInterval: spot.anchorInterval,
+        fragment: "full",
+        elements: variant.elements,
+        pickup: pickupBeats > 0,
+        pickupBeats,
+        variantId: variant.id,
+      }));
+      const rawId = `practice-${module.id}-${definitionId}-${chart.id}${index ? `--${variant.id}` : ""}`;
+      const id = rawId.length <= 100 ? rawId : `${rawId.slice(0, 91)}-${fnv1aHex(rawId)}`;
+      applications.push({
+        id, lickId: module.id, formId: form.id, label: group.label,
+        cellTonicInterval: spots[0].anchorInterval, phraseStartBar: spots[0].bar,
+        spots, leadIn: [], resolve: [], copyKind: "place",
+        showLickReference,
+        workbookApplicationId: group.id, workbookVariantId: variant.id,
+      });
+      const offset = form.excerptStartBar ?? 1;
+      const locations = spots.map((spot) => `${spot.bar + offset - 1}${spot.beatOffset ? ` beat ${spot.beatOffset + 1}` : ""}`);
+      const title = chart.title ?? group.exampleTitle ?? "Workbook example";
+      const context = `${title} · ${locations.length === 1 ? "bar" : "bars"} ${locations.join(", ")}`;
+      lessons.push({
+        id, kind: "integrate", applicationId: id, group: "application-practice",
+        title: `${group.label} · ${title}`, coverTitle: group.label,
+        context, summary: group.description, defaultKeyId: chart.key,
+        tuneId: chart.id, moduleId: module.id, moduleName: module.name,
+        moduleNumber: module.number, practiceApplicationId: group.id, sleeve: group.sleeve ?? "amber",
+      });
+      choices.push({ chartId: chart.id, lessonId: id, title, context, variantId: variant.id });
+    });
+    if (choices.length) choicesByGroupId[group.id] = choices;
+  }
+  return {
+    form: { ...form, bars: playbackBars(chart, form) },
+    applications,
+    lessons,
+    choicesByGroupId,
+  };
 }

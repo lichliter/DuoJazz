@@ -23,14 +23,22 @@ export function progressRows(mastery, userId) {
       ({ user_id: userId, lesson_id: storedProgressLessonId(lesson_id), key_id, kind }))));
 }
 
+const DYNAMIC_LESSON_ID = /^(?:tones-chart-|practice-)/;
+
 export function mergeProgress(mastery, rows) {
   const next = normalizeMastery(mastery);
   for (const row of Array.isArray(rows) ? rows : []) {
-    if (!row || typeof row !== 'object') continue;
+    if (!row || typeof row !== "object") continue;
     const { kind } = row;
+    if (kind !== "passedKeys" && kind !== "learnedKeys") continue;
     const [lesson_id, key_id] = readProgressKey(row.lesson_id, row.key_id);
-    const keys = next.lessons[lesson_id]?.[kind];
-    if (["passedKeys", "learnedKeys"].includes(kind) && Array.isArray(keys) && !keys.includes(key_id)) keys.push(key_id);
+    if (typeof lesson_id !== "string" || !lesson_id) continue;
+    if (!next.lessons[lesson_id]) {
+      if (!DYNAMIC_LESSON_ID.test(lesson_id)) continue;
+      next.lessons[lesson_id] = { passedKeys: [], learnedKeys: [] };
+    }
+    const keys = next.lessons[lesson_id][kind];
+    if (Array.isArray(keys) && !keys.includes(key_id)) keys.push(key_id);
   }
   return canonicalMastery(next);
 }

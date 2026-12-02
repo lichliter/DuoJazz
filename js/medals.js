@@ -112,6 +112,7 @@ export function normalizeMastery(raw) {
         base.lessons[lesson.id].learnedKeys = [...new Set(validKeys(entry.learnedKeys))];
       }
     }
+    preserveDynamicLessons(base.lessons, rawLessons);
   }
   // Old Practice passes lived on the learn lesson. Move them onto Master the lick
   // once. Later saves include master-lick or schema: 2, so Learn passes stay on Learn.
@@ -137,6 +138,25 @@ export function normalizeMastery(raw) {
 
 function validKeys(value) {
   return Array.isArray(value) ? value.filter(id => VALID_KEY_SET.has(id)) : [];
+}
+
+const DYNAMIC_LESSON_ID = /^(?:tones-chart-|practice-)/;
+
+function dynamicLessonRecord(entry) {
+  const passedKeys = [...new Set(validKeys(entry?.passedKeys))];
+  const learnedKeys = [...new Set(validKeys(entry?.learnedKeys))];
+  if (!passedKeys.length && !learnedKeys.length) return null;
+  return { passedKeys, learnedKeys };
+}
+
+/** Keep corpus-chart progress that was saved before that chart was registered. */
+function preserveDynamicLessons(target, source) {
+  if (!source || typeof source !== "object") return;
+  for (const [id, entry] of Object.entries(source)) {
+    if (!DYNAMIC_LESSON_ID.test(id) || Object.hasOwn(target, id)) continue;
+    const record = dynamicLessonRecord(entry);
+    if (record) target[id] = record;
+  }
 }
 
 export function medalForCount(count) {
@@ -173,6 +193,7 @@ export function reconcileMastery(mastery) {
       learnedKeys: entry?.learnedKeys?.length ? [...entry.learnedKeys] : [],
     };
   }
+  preserveDynamicLessons(lessons, mastery.lessons);
   const next = {
     lessons,
     masteredKeys: [...(mastery.masteredKeys ?? [])],
@@ -302,12 +323,16 @@ export function canonicalMastery(mastery) {
 
 export function mergeMastery(left, right) {
   const next = normalizeMastery(left), incoming = normalizeMastery(right);
-  for (const [id, lesson] of Object.entries(incoming.lessons)) {
-    if (lesson.passedKeys.length) {
-      next.lessons[id].passedKeys = [...new Set([...next.lessons[id].passedKeys, ...lesson.passedKeys])];
+  const ids = new Set([...Object.keys(next.lessons), ...Object.keys(incoming.lessons)]);
+  for (const id of ids) {
+    if (!next.lessons[id]) next.lessons[id] = { passedKeys: [], learnedKeys: [] };
+    const lesson = incoming.lessons[id];
+    if (!lesson) continue;
+    if (lesson.passedKeys?.length) {
+      next.lessons[id].passedKeys = [...new Set([...(next.lessons[id].passedKeys ?? []), ...lesson.passedKeys])];
     }
-    if (lesson.learnedKeys.length) {
-      next.lessons[id].learnedKeys = [...new Set([...next.lessons[id].learnedKeys, ...lesson.learnedKeys])];
+    if (lesson.learnedKeys?.length) {
+      next.lessons[id].learnedKeys = [...new Set([...(next.lessons[id].learnedKeys ?? []), ...lesson.learnedKeys])];
     }
   }
   reconcileModulesInPlace(next, next.modules);
@@ -335,7 +360,11 @@ export function readMasteryFromStorage(key = activeMasteryKey, storage = undefin
         if (!Array.isArray(row) || row.length !== 3) continue;
         const [storedId, kind, keyId] = row;
         const [id, pitch] = readProgressKey(storedId, keyId);
-        if ((kind === "passedKeys" || kind === "learnedKeys") && Object.hasOwn(next.lessons, id) && VALID_KEY_SET.has(pitch)) {
+        if ((kind === "passedKeys" || kind === "learnedKeys") && VALID_KEY_SET.has(pitch)) {
+          if (!Object.hasOwn(next.lessons, id)) {
+            if (!DYNAMIC_LESSON_ID.test(id)) continue;
+            next.lessons[id] = { passedKeys: [], learnedKeys: [] };
+          }
           if (!next.lessons[id][kind].includes(pitch)) next.lessons[id][kind].push(pitch);
         }
       } catch { /* Keep reading other earned keys when one record is damaged. */ }

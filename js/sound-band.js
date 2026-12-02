@@ -8,6 +8,9 @@ import {
   COUNT_IN_BEATS,
   chordAtBeat,
   chorusChords,
+  formBarStarts,
+  formForApplication,
+  formMeterBeats,
   getKey,
   learnChords,
   scheduleChorus,
@@ -71,6 +74,9 @@ const TENSIONS = {
   minormaj7: { third: 3, seventh: 11, ninth: 14, thirteenth: 19 },
   minor11: { third: 3, seventh: 10, ninth: 14, thirteenth: 19 },
   major7b5: { third: 4, seventh: 11, ninth: 14, thirteenth: 18 },
+  major7s5: { third: 4, seventh: 11, ninth: 8, thirteenth: 20 },
+  minors5: { third: 3, seventh: 8, ninth: 14, thirteenth: 8 },
+  diminishedmaj7: { third: 3, seventh: 11, ninth: 6, thirteenth: 18 },
 };
 
 export const COMP_CELLS = [
@@ -259,6 +265,44 @@ export function rootlessShell(rootPc, quality, prevMidis = null) {
   return unique[0] ?? rootlessVoicing(rootPc, quality, prevMidis).map((midi) => Math.min(SHELL_HIGH, Math.max(SHELL_LOW, midi)));
 }
 
+function isNoChord(chord) {
+  return Boolean(chord?.nc) || chord?.quality === "nc";
+}
+
+/** Uniform charts pass beatsPerBar. Mixed meters pass each bar start so drums are not stuck on 4/4. */
+export function sampledMeter(applicationId) {
+  if (!applicationId) return {};
+  const form = formForApplication(applicationId);
+  const meter = formMeterBeats(form);
+  if (meter) return { beatsPerBar: meter };
+  const starts = formBarStarts(form);
+  if (!starts.length) return {};
+  return {
+    barStarts: starts.map((row) => row.start),
+    barBeats: starts.map((row) => row.beats),
+  };
+}
+
+function barPosition(beat, { beatsPerBar = null, barStarts = null, barBeats = null } = {}) {
+  if (Array.isArray(barStarts) && barStarts.length) {
+    let index = 0;
+    for (let cursor = 1; cursor < barStarts.length; cursor += 1) {
+      if (barStarts[cursor] <= beat + 1e-9) index = cursor;
+      else break;
+    }
+    const start = barStarts[index];
+    const length = barBeats?.[index] > 0
+      ? barBeats[index]
+      : (barStarts[index + 1] != null ? barStarts[index + 1] - start : (beatsPerBar > 0 ? beatsPerBar : BEATS_PER_BAR));
+    const step = length > 0 ? length : BEATS_PER_BAR;
+    const into = beat - start;
+    const beatInBar = into >= 0 ? into % step : ((beat % step) + step) % step;
+    return { beatInBar, barBeats: step };
+  }
+  const step = beatsPerBar > 0 ? beatsPerBar : BEATS_PER_BAR;
+  return { beatInBar: ((beat % step) + step) % step, barBeats: step };
+}
+
 function inBassRange(midi, low, high, prev) {
   let note = midi;
   while (note < low) note += 12;
@@ -276,6 +320,20 @@ function approachNote(from, target) {
   return target > from ? target - 1 : target + 1;
 }
 
+const BASS_FIFTH = {
+  minors5: 8,
+  major7s5: 8,
+  dominant7s5: 8,
+  dominant7b13: 8,
+  dominant7alt: 8,
+  minor7b5: 6,
+  halfdim7: 6,
+  diminished7: 6,
+  diminishedmaj7: 6,
+  major7b5: 6,
+  dominant7s11: 6,
+};
+
 export function walkingBassLine(chords, { low = 28, high = 50, seed = 1 } = {}) {
   const rng = mulberry32(seed);
   const notes = [];
@@ -283,9 +341,10 @@ export function walkingBassLine(chords, { low = 28, high = 50, seed = 1 } = {}) 
   let prev = null;
   for (let beat = 0; beat < length; beat += 1) {
     const chord = chordAtBeat(chords, beat);
+    if (!chord || isNoChord(chord)) continue;
     const next = chordAtBeat(chords, beat + 1) ?? chord;
     const root = 36 + wrapPc(chord.concertRootPc);
-    const fifth = root + 7;
+    const fifth = root + (BASS_FIFTH[chord.quality] ?? 7);
     const third = root + (TENSIONS[chord.quality] ?? TENSIONS.dominant7).third;
     const lastOfChord = !next || next.startBeat !== chord.startBeat;
     const beatInBar = beat % BEATS_PER_BAR;
@@ -323,8 +382,11 @@ export function pianoComping(chords, { seed = 2 } = {}) {
     for (const offset of pattern) {
       const beat = bar * BEATS_PER_BAR + offset;
       if (beat >= length) continue;
+      const atBeat = chordAtBeat(chords, beat);
+      if (!atBeat || isNoChord(atBeat)) continue;
       const lookAhead = offset >= 3.5 ? beat + 0.55 : beat;
-      const chord = chordAtBeat(chords, lookAhead) ?? chordAtBeat(chords, beat);
+      const chord = chordAtBeat(chords, lookAhead) ?? atBeat;
+      if (isNoChord(chord)) continue;
       const midis = rootlessVoicing(chord.concertRootPc, chord.quality, prev);
       prev = midis;
       events.push({
@@ -379,6 +441,10 @@ export function pianoCompingSimple(chords, { seed = 2 } = {}) {
   const velocity = () => 0.5 + rng() * 0.1;
 
   for (const chord of chords) {
+    if (isNoChord(chord)) {
+      lastWasAnticipation = false;
+      continue;
+    }
     const midis = rootlessShell(chord.concertRootPc, chord.quality, prev);
     prev = midis;
 
@@ -404,8 +470,12 @@ export function pianoCompingSimple(chords, { seed = 2 } = {}) {
     let beat = chord.startBeat;
     let anticipated = false;
     if (chord.durationBeats <= 2 && chord.startBeat >= 0.5 && !lastWasAnticipation && rng() < 0.18) {
-      beat = chord.startBeat - 0.5;
-      anticipated = true;
+      const anticipatedBeat = chord.startBeat - 0.5;
+      const covered = chordAtBeat(chords, anticipatedBeat);
+      if (covered && !isNoChord(covered)) {
+        beat = anticipatedBeat;
+        anticipated = true;
+      }
     }
     lastWasAnticipation = anticipated;
     events.push({
@@ -420,14 +490,17 @@ export function pianoCompingSimple(chords, { seed = 2 } = {}) {
   return events;
 }
 
-export function drumPattern(lengthBeats, { brushes = false, seed = 3 } = {}) {
+export function drumPattern(lengthBeats, { brushes = false, seed = 3, beatsPerBar = null, barStarts = null, barBeats = null } = {}) {
   const rng = mulberry32(seed);
   const events = [];
   const ride = brushes ? "brushRide" : "ride";
   const hat = brushes ? "hatClosed" : "hat";
   const snare = brushes ? "brushTap" : "snare";
+  const meter = { beatsPerBar, barStarts, barBeats };
   for (let beat = 0; beat < lengthBeats; beat += 1) {
-    const beatInBar = beat % BEATS_PER_BAR;
+    const position = barPosition(beat, meter);
+    const { beatInBar } = position;
+    const barLength = position.barBeats;
     events.push({
       type: "drum",
       beat,
@@ -435,7 +508,11 @@ export function drumPattern(lengthBeats, { brushes = false, seed = 3 } = {}) {
       durationBeats: 0.55,
       velocity: beatInBar === 0 ? 0.52 : 0.38 + rng() * 0.08,
     });
-    if (beatInBar === 1 || beatInBar === 3) {
+    // 4/4 keeps hats and feathered kicks on 2 and 4. Other meters accent beat 1 and hat the remaining beats.
+    const hatBeat = barLength === BEATS_PER_BAR
+      ? beatInBar === 1 || beatInBar === 3
+      : beatInBar === 1 || beatInBar === barLength - 1;
+    if (hatBeat) {
       events.push({
         type: "drum",
         beat: beat + 0.5,
@@ -451,7 +528,10 @@ export function drumPattern(lengthBeats, { brushes = false, seed = 3 } = {}) {
         velocity: 0.48 + rng() * 0.08,
       });
     }
-    if (beatInBar === 0 || (beatInBar === 2 && rng() < 0.4)) {
+    const kickBeat = barLength === BEATS_PER_BAR
+      ? beatInBar === 0 || (beatInBar === 2 && rng() < 0.4)
+      : beatInBar === 0;
+    if (kickBeat) {
       events.push({
         type: "drum",
         beat,
@@ -490,6 +570,7 @@ export function scheduleCurrent(chords) {
   const events = [];
   const lengthBeats = formLengthBeats(chords);
   for (const chord of chords) {
+    if (isNoChord(chord)) continue;
     events.push({
       type: "chord",
       beat: chord.startBeat,
@@ -500,6 +581,7 @@ export function scheduleCurrent(chords) {
   }
   for (let beat = 0; beat < lengthBeats; beat += 1) {
     const active = chordAtBeat(chords, beat);
+    if (!active || isNoChord(active)) continue;
     const next = chordAtBeat(chords, beat + 1) ?? active;
     events.push({
       type: "bass",
@@ -513,17 +595,17 @@ export function scheduleCurrent(chords) {
   return { events: sortEvents(events), lengthBeats, chords };
 }
 
-export function scheduleNew(chords, { brushes = false, seed = 7 } = {}) {
+export function scheduleNew(chords, { brushes = false, seed = 7, applicationId = null } = {}) {
   const lengthBeats = formLengthBeats(chords);
   const events = humanize(
-    [...pianoComping(chords, { seed }), ...walkingBassLine(chords, { seed: seed + 1 }), ...drumPattern(lengthBeats, { brushes, seed: seed + 2 })],
+    [...pianoComping(chords, { seed }), ...walkingBassLine(chords, { seed: seed + 1 }), ...drumPattern(lengthBeats, { brushes, seed: seed + 2, ...sampledMeter(applicationId) })],
     { seed: seed + 3 },
   );
   events.push({ type: "end", beat: lengthBeats });
   return { events: sortEvents(events), lengthBeats, chords };
 }
 
-export function scheduleNewSimple(chords, { brushes = false, seed = 7, tempo = DEFAULT_TEMPO } = {}) {
+export function scheduleNewSimple(chords, { brushes = false, seed = 7, tempo = DEFAULT_TEMPO, applicationId = null } = {}) {
   const lengthBeats = formLengthBeats(chords);
   const piano = humanize(pianoCompingSimple(chords, { seed }), {
     seed: seed + 3,
@@ -531,7 +613,7 @@ export function scheduleNewSimple(chords, { brushes = false, seed = 7, tempo = D
     velocityJitter: SIMPLE_HUMANIZE_VELOCITY,
   });
   const rest = humanize(
-    [...walkingBassLine(chords, { seed: seed + 1 }), ...drumPattern(lengthBeats, { brushes, seed: seed + 2 })],
+    [...walkingBassLine(chords, { seed: seed + 1 }), ...drumPattern(lengthBeats, { brushes, seed: seed + 2, ...sampledMeter(applicationId) })],
     { seed: seed + 3 },
   );
   const events = [...piano, ...rest];
@@ -628,6 +710,9 @@ export function livePlaybackEvents(config, { sampled = true } = {}) {
   if (!sampled) return chorus;
   const lengthBeats = config.lengthBeats ?? (config.stage === "learn" ? 8 : formLengthBeats(chorusFormChords(config)));
   const chords = clipChords(chorusFormChords(config), lengthBeats);
-  const backing = scheduleNewSimple(chords, { tempo: config.tempo ?? DEFAULT_TEMPO });
+  const backing = scheduleNewSimple(chords, {
+    tempo: config.tempo ?? DEFAULT_TEMPO,
+    applicationId: config.applicationId,
+  });
   return mergeLiveBacking(chorus, backing.events);
 }

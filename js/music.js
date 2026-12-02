@@ -16,6 +16,10 @@ import {
   lickNoteElements,
   lickTotalBeats,
   formBeats,
+  formBarStarts,
+  formMeterBeats,
+  barBeatStart,
+  barNumberAtBeat,
   learnBeatsFor,
   formBeatsFor,
   applicationKeyQuality,
@@ -40,6 +44,10 @@ export {
   formForApplication,
   learnBeatsFor,
   formBeatsFor,
+  formBarStarts,
+  formMeterBeats,
+  barBeatStart,
+  barNumberAtBeat,
   applicationKeyQuality,
   phraseSpanBars,
   TROMBONE_LOW_MIDI,
@@ -149,6 +157,9 @@ const QUALITY_ASCII = {
   minormaj7: "mΔ7",
   minor11: "m11",
   major7b5: "maj7♭5",
+  major7s5: "maj7♯5",
+  minors5: "m♯5",
+  diminishedmaj7: "°Δ7",
 };
 
 /**
@@ -178,6 +189,9 @@ export const CHORD_QUALITY_SYMBOL = Object.freeze({
   minormaj7: "−△7",
   minor11: "−11",
   major7b5: "△7♭5",
+  major7s5: "△7♯5",
+  minors5: "−♯5",
+  diminishedmaj7: "°△7",
 });
 
 const QUALITY_ABC = CHORD_QUALITY_SYMBOL;
@@ -204,6 +218,9 @@ const QUALITY_INTERVALS = {
   minormaj7: [0, 3, 7, 11],
   minor11: [0, 3, 7, 10, 14, 17],
   major7b5: [0, 4, 6, 11],
+  major7s5: [0, 4, 8, 11],
+  minors5: [0, 3, 8],
+  diminishedmaj7: [0, 3, 6, 11],
 };
 
 const GUIDE_INTERVALS = {
@@ -228,6 +245,9 @@ const GUIDE_INTERVALS = {
   minormaj7: [3, 11],
   minor11: [3, 10],
   major7b5: [4, 11],
+  major7s5: [4, 11],
+  minors5: [3, 8],
+  diminishedmaj7: [3, 11],
 };
 
 const AL_FUNCTION = ["iv-7", "♭VII7", "♭IIImaj7", "♭VImaj7", "iiø7", "V7", "i6", "i6"];
@@ -631,7 +651,25 @@ export function degreeInI(interval) {
 
 export function phraseStartBeat(applicationId) {
   const first = spotStartBars(applicationId)[0] ?? applicationById(applicationId).phraseStartBar ?? 1;
-  return (first - 1) * BEATS_PER_BAR;
+  const form = formForApplication(applicationId);
+  const meter = formMeterBeats(form);
+  return meter ? (first - 1) * meter : barBeatStart(form, first);
+}
+
+/** 1-based bar for a beat on this application's form. 4/4 stays floor((beat+ε)/4)+1. */
+export function applicationBarNumber(applicationId, beat) {
+  if (!(beat >= 0)) return 1;
+  const form = formForApplication(applicationId);
+  const meter = formMeterBeats(form);
+  if (meter) return Math.floor((beat + 1e-9) / meter) + 1;
+  return barNumberAtBeat(form, beat);
+}
+
+function spotOrigin(applicationId, spot, pickupBeats) {
+  const form = formForApplication(applicationId);
+  const meter = formMeterBeats(form);
+  const barStart = meter ? (spot.bar - 1) * meter : barBeatStart(form, spot.bar);
+  return barStart + (spot.beatOffset ?? 0) - (pickupBeats || 0);
 }
 
 function timelineFromElements(elements, origin, cellTonicInterval, spotIndex, lickKeyQuality = null) {
@@ -664,7 +702,7 @@ export function phraseTimeline(applicationId, isolated = false) {
   const items = [];
   spots.forEach((spot, index) => {
     const { elements, pickupBeats } = elementsForSpot(app, spot, spots[index + 1]);
-    const origin = (spot.bar - 1) * BEATS_PER_BAR + (spot.beatOffset ?? 0) - (pickupBeats || 0);
+    const origin = spotOrigin(applicationId, spot, pickupBeats);
     const spotLick = lickById(spot.lickId ?? app.lickId);
     items.push(...timelineFromElements(elements, origin, spot.anchorInterval ?? 0, index, spotLick.keyQuality));
   });
@@ -758,7 +796,23 @@ export function chordSymbolFlats(concertTonic, displayMode, spec, keyQuality = "
   return Boolean(shownKey.usesFlats);
 }
 
+function isSilentChord(spec) {
+  return Boolean(spec?.nc) || spec?.quality === "nc";
+}
+
 function materializeChord(concertKey, displayMode, spec, startBeat, quality) {
+  const durationBeats = spec.durationBeats ?? BEATS_PER_BAR;
+  if (isSilentChord(spec)) {
+    return {
+      ...spec,
+      nc: true,
+      quality: "nc",
+      startBeat,
+      durationBeats,
+      name: "N.C.",
+      concertRootPc: null,
+    };
+  }
   const keyQuality = quality ?? "minor";
   const shownKey = displayKey(concertKey, displayMode, keyQuality);
   const flats = chordSymbolFlats(concertKey, displayMode, spec, keyQuality);
@@ -770,7 +824,7 @@ function materializeChord(concertKey, displayMode, spec, startBeat, quality) {
   return {
     ...spec,
     startBeat,
-    durationBeats: spec.durationBeats ?? BEATS_PER_BAR,
+    durationBeats,
     name,
     concertRootPc: chordRootPc(concertKey.pc, spec.intervalFromTonic),
   };
@@ -779,12 +833,15 @@ function materializeChord(concertKey, displayMode, spec, startBeat, quality) {
 export function chorusChords(concertKey, displayMode, applicationId) {
   const form = applicationId ? formForApplication(applicationId) : AL_FORM;
   const quality = form.keyQuality ?? "minor";
+  const meter = formMeterBeats(form);
+  const starts = meter ? null : formBarStarts(form);
   const chords = [];
   form.bars.forEach((barSpec, index) => {
-    let beat = index * BEATS_PER_BAR;
-    for (const spec of barSpec.chords) {
+    let beat = meter ? index * meter : (starts[index]?.start ?? index * BEATS_PER_BAR);
+    const specs = Array.isArray(barSpec) ? barSpec : (barSpec.chords ?? []);
+    for (const spec of specs) {
       chords.push(materializeChord(concertKey, displayMode, spec, beat, quality));
-      beat += spec.durationBeats ?? BEATS_PER_BAR;
+      beat += spec.durationBeats ?? meter ?? BEATS_PER_BAR;
     }
   });
   return chords;
@@ -1115,6 +1172,7 @@ export function spellChartDegree(concertTonic, intervalFromTonic, displayMode, k
 }
 
 export function chordSymbolName(concertTonic, intervalFromTonic, quality, displayMode, keyQuality = "minor", slashIntervalFromTonic = null, forceFlats = null, spellFrom = null) {
+  if (quality === "nc") return "N.C.";
   const concertRoot = chordRootPc(concertTonic.pc, intervalFromTonic);
   const shown = shownPc(concertRoot, displayMode);
   const shownKey = displayKey(concertTonic, displayMode, keyQuality);
@@ -1427,6 +1485,20 @@ function barHasPhrase(applicationId, barNumber) {
   return phraseSpanBars(applicationId).includes(barNumber);
 }
 
+function chartBarBounds(form, index) {
+  const meter = formMeterBeats(form);
+  if (meter) return { barStart: index * meter, barEnd: (index + 1) * meter };
+  const row = formBarStarts(form)[index];
+  const barStart = row?.start ?? index * BEATS_PER_BAR;
+  const beats = row?.beats > 0 ? row.beats : BEATS_PER_BAR;
+  return { barStart, barEnd: barStart + beats };
+}
+
+function meterSignature(form) {
+  const meter = formMeterBeats(form);
+  return meter && Number.isInteger(meter) && meter !== 4 ? `${meter}/4` : "4/4";
+}
+
 function renderFormAbc({
   concertKey,
   displayMode,
@@ -1449,7 +1521,7 @@ function renderFormAbc({
     : form.bars.length;
   const items = notesForMode(applicationId, mode === "phrase" ? "landing" : mode, isolated || mode === "phrase");
   const eighth = true;
-  let abc = `X:1\nM:4/4\nL:1/8\n${abcKeyLine(ctx.shownKey, clef)}\n`;
+  let abc = `X:1\nM:${meterSignature(form)}\nL:1/8\n${abcKeyLine(ctx.shownKey, clef)}\n`;
 
   const pickupNotes = items.filter((item) => item.type === "note" && item.beat < -1e-6);
   if (pickupNotes.length) {
@@ -1460,15 +1532,14 @@ function renderFormAbc({
 
   for (let bar = 0; bar < barCount; bar += 1) {
     ctx.barState = newBarState(ctx.shownKey);
-    const barStart = bar * BEATS_PER_BAR;
-    const barEnd = barStart + BEATS_PER_BAR;
+    const { barStart, barEnd } = chartBarBounds(form, bar);
     const barChords = chords.filter((chord) => (
       chord.startBeat < barEnd - 1e-6 && chord.startBeat + chord.durationBeats > barStart + 1e-6
     ));
     const useNotes = mode === "model" || mode === "phrase" || mode === "landing";
     if (!barChords.length) {
       if (useNotes) abc += renderSlice(items, barStart, barEnd, ctx);
-      else abc += renderSlashBeats(4, clef, eighth);
+      else abc += renderSlashBeats(barEnd - barStart, clef, eighth);
       abc += barAdvance(bar, barCount, barsPerLine);
       continue;
     }
@@ -1568,10 +1639,9 @@ export function slashABC(
   const barsPerLine = options.barsPerLine ?? 4;
   const slashPitch = slashGlyph(clef, false);
   const barCount = form.bars.length;
-  let abc = `X:1\nM:4/4\nL:1/4\n${abcKeyLine(shownKey, clef)}\n`;
+  let abc = `X:1\nM:${meterSignature(form)}\nL:1/4\n${abcKeyLine(shownKey, clef)}\n`;
   for (let bar = 0; bar < barCount; bar += 1) {
-    const barStart = bar * BEATS_PER_BAR;
-    const barEnd = barStart + BEATS_PER_BAR;
+    const { barStart, barEnd } = chartBarBounds(form, bar);
     const barChords = chords.filter((chord) => (
       chord.startBeat < barEnd - 1e-6 && chord.startBeat + chord.durationBeats > barStart + 1e-6
     ));
@@ -1631,11 +1701,11 @@ export function chartABC(concertKey, displayMode, clef = DEFAULT_CLEF, applicati
   const shownKey = displayKey(concertKey, displayMode, applicationKeyQuality(applicationId));
   const chords = chorusChords(concertKey, displayMode, applicationId);
   const form = formForApplication(applicationId);
-  let abc = `X:1\nT:${form.title}\nM:4/4\nL:1/1\n${abcKeyLine(shownKey, clef)}\n`;
+  let abc = `X:1\nT:${form.title}\nM:${meterSignature(form)}\nL:1/1\n${abcKeyLine(shownKey, clef)}\n`;
   const barCount = form.bars.length;
   for (let bar = 0; bar < barCount; bar += 1) {
-    const barStart = bar * BEATS_PER_BAR;
-    const chord = chords.find((item) => item.startBeat >= barStart - 1e-6 && item.startBeat < barStart + BEATS_PER_BAR);
+    const { barStart, barEnd } = chartBarBounds(form, bar);
+    const chord = chords.find((item) => item.startBeat >= barStart - 1e-6 && item.startBeat < barEnd);
     if (chord) abc += `"${abcChordName(concertKey, chord, displayMode, shownKey.name.includes("minor") ? "minor" : "major")}"`;
     abc += "x";
     abc += bar === barCount - 1 ? " |]\n" : " | ";
@@ -1660,6 +1730,8 @@ export function scheduleChorus({
   const events = [];
   const app = applicationById(applicationId);
   const isolated = stage === "learn";
+  const structural = formForApplication(applicationId);
+  const meter = formMeterBeats(structural);
   const length = lengthBeats ?? (isolated ? learnBeatsFor(applicationId) : formBeatsFor(applicationId));
   const form = isolated ? learnChords(concertKey, displayMode, applicationId) : chorusChords(concertKey, displayMode, applicationId);
   const phraseStart = isolated ? 0 : phraseStartBeat(applicationId);
@@ -1670,6 +1742,7 @@ export function scheduleChorus({
     : withSpotOctaves(modelSolo(applicationId), applicationId, concertKey.pc, displayMode);
 
   for (const chord of form) {
+    if (isSilentChord(chord)) continue;
     if (chord.startBeat >= 0 && chord.startBeat < length) {
       events.push({
         type: "chord",
@@ -1683,10 +1756,13 @@ export function scheduleChorus({
 
   for (let beat = 0; beat < length; beat += 1) {
     if (includeClick) {
-      events.push({ type: "click", beat, strong: beat % BEATS_PER_BAR === 0 });
+      const strong = meter
+        ? beat % meter === 0
+        : formBarStarts(structural).some((row) => Math.abs(row.start - beat) < 1e-6);
+      events.push({ type: "click", beat, strong });
     }
     const activeChord = chordAtBeat(form, beat);
-    if (activeChord) {
+    if (activeChord && !isSilentChord(activeChord)) {
       const next = chordAtBeat(form, beat + 1) ?? activeChord;
       const beatInChord = beat - activeChord.startBeat;
       events.push({
@@ -1701,7 +1777,10 @@ export function scheduleChorus({
   if (includeGuides && !isolated) {
     const skipBars = new Set(phraseSpanBars(applicationId));
     for (const chord of form) {
-      const bar = Math.floor(chord.startBeat / BEATS_PER_BAR) + 1;
+      if (isSilentChord(chord)) continue;
+      const bar = meter
+        ? Math.floor(chord.startBeat / meter) + 1
+        : barNumberAtBeat(structural, chord.startBeat);
       if (skipBars.has(bar)) continue;
       events.push({
         type: "guide",
@@ -1714,7 +1793,7 @@ export function scheduleChorus({
 
   if (cuesOn) {
     for (const bar of spotStartBars(applicationId)) {
-      const start = (bar - 1) * BEATS_PER_BAR;
+      const start = meter ? (bar - 1) * meter : barBeatStart(structural, bar);
       if (start > 0 && start < length) {
         events.push({ type: "cue", beat: start - 1, kind: "warning" });
         events.push({ type: "cue", beat: start, kind: "downbeat" });

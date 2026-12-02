@@ -4,7 +4,7 @@
  */
 
 import {
-  BEATS_PER_BAR,
+  applicationBarNumber,
   applicationKeyQuality,
   chordAtEventBeat,
   chorusChords,
@@ -106,7 +106,7 @@ export function expectedNotesFor(session) {
       number: index + 1,
       startBeat,
       beats: event.beats,
-      bar: event.beat < 0 ? 1 : Math.floor((event.beat + 1e-9) / BEATS_PER_BAR) + 1,
+      bar: applicationBarNumber(lesson.applicationId, event.beat),
       midi,
       shownName: `${spelled.name}${spelled.octave}`,
       spotIndex: event.spotIndex ?? 0,

@@ -551,10 +551,18 @@ test("live startup files do not import the catalog matcher", async () => {
   const files = ["js/registry.js", "js/app.js", "js/app-home.js", "js/practice-ui.js", "index.html", "js/practice-catalog.js"];
   for (const file of files) {
     const source = await readFile(path.join(root, file), "utf8");
-    assert.doesNotMatch(source, /catalog-match|ireal-tunes|COMPILED_TUNES/);
+    assert.doesNotMatch(source, /ireal-tunes|COMPILED_TUNES/, file);
+    if (file === "js/practice-catalog.js") {
+      assert.doesNotMatch(source, /^\s*import\s[\s\S]*?\bfrom\s+["'][^"']*catalog-match/m, file);
+      assert.match(source, /import\(\s*["']\.\/catalog-match\.js["']\s*\)/);
+      continue;
+    }
+    assert.doesNotMatch(source, /catalog-match/, file);
   }
-  const matcher = await readFile(path.join(root, "tools/catalog-match.mjs"), "utf8");
+  const matcher = await readFile(path.join(root, "js/catalog-match.js"), "utf8");
+  const shim = await readFile(path.join(root, "tools/catalog-match.mjs"), "utf8");
   assert.doesNotMatch(matcher, /ireal-tunes|classic-vocabulary/);
+  assert.doesNotMatch(shim, /ireal-tunes|classic-vocabulary/);
 });
 
 test("coverage CLI scans an injected catalog and refuses a missing one", async () => {
@@ -658,12 +666,15 @@ test("shared suffix table is the importer lookup and leaves compiled charts unch
   for (const suffix of ["69", "13", "^7#11", "h"]) {
     assert.equal(qualityForIrealSuffix(suffix), undefined, suffix);
   }
-  const tableSource = await readFile(path.join(root, "tools/ireal-suffixes.mjs"), "utf8");
+  const tableSource = await readFile(path.join(root, "js/ireal-suffixes.js"), "utf8");
+  const tableShim = await readFile(path.join(root, "tools/ireal-suffixes.mjs"), "utf8");
   assert.doesNotMatch(tableSource, /node:|process\.|child_process|node:fs/);
+  assert.doesNotMatch(tableShim, /node:|process\.|child_process|node:fs/);
+  assert.match(tableShim, /ireal-suffixes\.js/);
   const importer = await readFile(path.join(root, "tools/import-ireal.mjs"), "utf8");
   assert.match(importer, /qualityForIrealSuffix/);
   assert.doesNotMatch(importer, /const QUALITY_IDS/);
-  const matcher = await readFile(path.join(root, "tools/catalog-match.mjs"), "utf8");
+  const matcher = await readFile(path.join(root, "js/catalog-match.js"), "utf8");
   assert.match(matcher, /qualityForIrealSuffix/);
   assert.doesNotMatch(matcher, /CANONICAL_SUFFIX/);
 
@@ -723,7 +734,7 @@ test("opt-in harmony scan labels a placement and lesson helpers do not load the 
   const splitAt = harmonySource.indexOf("export async function scanCatalogCoverage");
   assert.ok(splitAt > 0);
   assert.doesNotMatch(harmonySource.slice(0, splitAt), /catalog-match|ireal-tunes|COMPILED_TUNES/);
-  assert.match(harmonySource.slice(splitAt), /import\(\s*["']\.\.\/tools\/catalog-match\.mjs["']\s*\)/);
+  assert.match(harmonySource.slice(splitAt), /import\(\s*["']\.\/catalog-match\.js["']\s*\)/);
   const coverage = await readFile(path.join(root, "tools/catalog-coverage.mjs"), "utf8");
   assert.match(coverage, /scanCatalogCoverage/);
   assert.doesNotMatch(coverage, /matchCatalog/);
@@ -734,7 +745,7 @@ test("opt-in harmony scan labels a placement and lesson helpers do not load the 
     registerHooks({
       load(url, context, nextLoad) {
         const href = String(url);
-        if (href.includes("catalog-match.mjs") || href.includes("ireal-tunes")) counts.scanner += 1;
+        if (href.includes("catalog-match.js") || href.includes("catalog-match.mjs") || href.includes("ireal-tunes")) counts.scanner += 1;
         return nextLoad(url, context);
       },
     });

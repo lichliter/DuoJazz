@@ -3,6 +3,7 @@ import {
   findDefinitionVariant,
   groupChartApplications,
 } from "./application-harmony.js";
+import { chartGrid } from "./charts.js";
 import { transposeToneKey } from "./chord-tones.js";
 import { closeSheet } from "./dialogs.js";
 import { compactChordSymbol, fillMusicLabel } from "./engrave.js";
@@ -18,57 +19,128 @@ import {
 } from "./registry.js";
 import { moduleRoadNodes } from "./session.js";
 
+const SEGNO = "\u{1D10B}";
+const CODA = "\u{1D10C}";
+const FERMATA = "\u{1D110}";
+
+function paintChordLabel(symbol, name) {
+  const label = compactChordSymbol(name);
+  fillMusicLabel(symbol, label);
+  const parts = /^([A-G])(.+)$/u.exec(label);
+  if (!parts) return;
+  const suffix = document.createElement("span");
+  suffix.className = "chart-chord-suffix";
+  suffix.textContent = parts[2];
+  symbol.replaceChildren(parts[1], suffix);
+}
+
+function appendAltLabel(parent, name) {
+  const alt = document.createElement("span");
+  alt.className = "ireal-alt";
+  fillMusicLabel(alt, `(${compactChordSymbol(name)})`);
+  parent.append(alt);
+}
+
+function showMeter(timeSignature, activeMeter) {
+  if (!timeSignature) return false;
+  if (timeSignature !== "4/4") return true;
+  return activeMeter != null && timeSignature !== activeMeter;
+}
+
+export function chartScreenIsOpen(tuneId, charts, rotationChart) {
+  const showingPreview = Boolean(tuneId && charts.some((chart) => chart.id === tuneId));
+  return showingPreview || Boolean(rotationChart);
+}
+
 export function renderChartGrid(host, grid) {
   let chordIndex = 0;
-  host.replaceChildren(
-    ...grid.rows.map((row) => {
-      const line = document.createElement("div");
-      line.className = "ireal-row";
-      for (const bar of row.bars) {
-        const cell = document.createElement("div");
-        cell.className = "ireal-bar";
-        cell.dataset.bar = bar.number;
-        if (bar.sectionLabel) {
-          const mark = document.createElement("span");
-          mark.className = "ireal-section";
-          mark.textContent = bar.sectionLabel;
-          cell.append(mark);
-        }
-        if (bar.repeatStart) {
-          const mark = document.createElement("span");
-          mark.className = "ireal-repeat start";
-          mark.textContent = "|:";
-          cell.append(mark);
-        }
-        if (bar.repeatEnd) {
-          const mark = document.createElement("span");
-          mark.className = "ireal-repeat end";
-          mark.textContent = ":|";
-          cell.append(mark);
-        }
-        const chords = document.createElement("div");
-        chords.className = "ireal-chords";
-        for (const chord of bar.chords) {
-          const symbol = document.createElement("span");
-          symbol.className = "chord-symbol";
-          symbol.dataset.chordIndex = chordIndex++;
-          const label = compactChordSymbol(chord.name);
-          fillMusicLabel(symbol, label);
-          const parts = /^([A-G])(.+)$/u.exec(label);
-          if (parts) {
-            const suffix = document.createElement("span");
-            suffix.className = "chart-chord-suffix";
-            suffix.textContent = parts[2];
-            symbol.replaceChildren(parts[1], suffix);
-          }
-          chords.append(symbol);
-        }
-        cell.append(chords);
-        line.append(cell);
+  let activeMeter = null;
+  host.replaceChildren(...grid.rows.map((row) => {
+    const line = document.createElement("div");
+    line.className = "ireal-row";
+    for (const bar of row.bars) {
+      const cell = document.createElement("div");
+      cell.className = "ireal-bar";
+      cell.dataset.bar = String(bar.number);
+      if (bar.doubleStart) cell.classList.add("is-double-start");
+      if (bar.doubleEnd) cell.classList.add("is-double-end");
+      if (bar.finalBar) cell.classList.add("is-final-bar");
+      if (bar.ending != null) {
+        const ending = document.createElement("span");
+        ending.className = "ireal-ending";
+        ending.textContent = `${bar.ending}.`;
+        cell.append(ending);
       }
-      return line;
-    }),
-  );
+      if (showMeter(bar.timeSignature, activeMeter)) {
+        const meter = document.createElement("span");
+        meter.className = "ireal-meter";
+        meter.textContent = bar.timeSignature;
+        cell.append(meter);
+      }
+      if (bar.timeSignature) activeMeter = bar.timeSignature;
+      if (bar.sectionLabel) {
+        const mark = document.createElement("span");
+        mark.className = "ireal-section";
+        mark.textContent = bar.sectionLabel;
+        cell.append(mark);
+      }
+      const marks = [];
+      if (bar.segno) marks.push(["ireal-segno", SEGNO]);
+      if (bar.coda) marks.push(["ireal-coda", CODA]);
+      if (bar.fermata) marks.push(["ireal-fermata", FERMATA]);
+      if (marks.length) {
+        const group = document.createElement("span");
+        group.className = "ireal-marks";
+        for (const [className, glyph] of marks) {
+          const mark = document.createElement("span");
+          mark.className = className;
+          mark.textContent = glyph;
+          group.append(mark);
+        }
+        cell.append(group);
+      }
+      if (bar.repeatStart) {
+        cell.classList.add("has-repeat-start");
+        const mark = document.createElement("span");
+        mark.className = "ireal-repeat start";
+        mark.textContent = "|:";
+        cell.append(mark);
+      }
+      if (bar.repeatEnd) {
+        cell.classList.add("has-repeat-end");
+        const mark = document.createElement("span");
+        mark.className = "ireal-repeat end";
+        mark.textContent = ":|";
+        cell.append(mark);
+      }
+      if (bar.navigation) {
+        const nav = document.createElement("span");
+        nav.className = "ireal-nav";
+        nav.textContent = bar.navigation;
+        cell.append(nav);
+      }
+      const chords = document.createElement("div");
+      chords.className = "ireal-chords";
+      for (const chord of bar.chords ?? []) {
+        const symbol = document.createElement("span");
+        symbol.className = "chord-symbol";
+        symbol.dataset.chordIndex = String(chordIndex);
+        chordIndex += 1;
+        paintChordLabel(symbol, chord.name);
+        if (chord.alt?.name) appendAltLabel(symbol, chord.alt.name);
+        chords.append(symbol);
+      }
+      cell.append(chords);
+      if (bar.alternates?.length) {
+        const alts = document.createElement("div");
+        alts.className = "ireal-bar-alts";
+        for (const name of bar.alternates) appendAltLabel(alts, name);
+        cell.append(alts);
+      }
+      line.append(cell);
+    }
+    return line;
+  }));
 }
 
 /** Create the charts detail view and lick-application picker modal controller. */
@@ -77,6 +149,8 @@ export function createChartsView({
   getRotationLicks,
   currentChart,
   chartConcertKey,
+  isChartInRotation = () => true,
+  addChartToRotation = () => {},
   keysByLesson,
   startChartTones,
   startPracticeApplication,
@@ -213,12 +287,48 @@ export function createChartsView({
     dialog.showModal();
   }
 
+  function chartRotationAddButton(tune) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "rotation-add-button";
+    button.dataset.testid = "add-chart-to-rotation";
+    const plus = document.createElement("span");
+    plus.className = "rotation-add-plus";
+    plus.setAttribute("aria-hidden", "true");
+    plus.textContent = "+";
+    const label = document.createElement("span");
+    label.textContent = "Add to My Rotation";
+    button.append(plus, label);
+    button.addEventListener("click", () => {
+      addChartToRotation(tune);
+      document.querySelector("#screen-charts .module-banner")?.focus({ preventScroll: true });
+    });
+    return button;
+  }
+
+  function chartPreviewCard(tune) {
+    const card = document.createElement("div");
+    card.className = "chart-preview-card";
+    const gridHost = document.createElement("div");
+    gridHost.className = "ireal-grid";
+    gridHost.dataset.testid = "chart-preview-grid";
+    const prefs = getPrefs();
+    renderChartGrid(gridHost, chartGrid(tune, {
+      concertKeyId: chartConcertKey(tune),
+      instrumentId: prefs.instrumentId ?? prefs.displayMode ?? "piano",
+    }));
+    card.append(gridHost);
+    return card;
+  }
+
   function renderCharts() {
     const tune = currentChart();
     const prefs = getPrefs();
     const lickRotation = getRotationLicks();
     const chartConcertKeyId = chartConcertKey(tune);
     const parent = CHART_MODULES.find((module) => module.id === `chart-${tune.id}`);
+    if (!parent) return;
+    const previewing = !isChartInRotation(tune.id);
     const first = [
       parent.lessons.find((lesson) => lesson.kind === "learn"),
       parent.lessons.find((lesson) => lesson.chartPractice),
@@ -247,7 +357,12 @@ export function createChartsView({
     });
     const block = document.createElement("section");
     block.className = "module-block is-current";
-    block.append(moduleBanner({ ...parent, chart: true }));
+    const header = document.createElement("div");
+    header.className = "module-header";
+    if (previewing) header.append(chartRotationAddButton(tune));
+    header.append(moduleBanner({ ...parent, chart: true }));
+    block.append(header);
+    if (previewing) block.append(chartPreviewCard(tune));
     const practice = document.createElement("section");
     practice.className = "lesson-section";
     const practiceHeading = document.createElement("h3");

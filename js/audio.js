@@ -2,6 +2,9 @@ import {
   COUNT_IN_BEATS,
   beatsToSeconds,
   eventUsesSwing,
+  formBarStarts,
+  formForApplication,
+  formMeterBeats,
 } from "./music.js";
 import { SampleLibrary } from "./sound-samples.js";
 import {
@@ -61,6 +64,44 @@ export class Transport {
     this.sampleRequest = 0;
     this.scheduledChorus = 0;
     this.continuation = null;
+    this.beatsPerBar = 0;
+  }
+
+  meterBeats() {
+    const explicit = Number(this.lastConfig?.beatsPerBar);
+    if (explicit > 0) return explicit;
+    if (this.beatsPerBar > 0) return this.beatsPerBar;
+    const applicationId = this.lastConfig?.applicationId;
+    if (!applicationId) return 4;
+    try {
+      const meter = formMeterBeats(formForApplication(applicationId));
+      return meter > 0 ? meter : 4;
+    } catch {
+      return 4;
+    }
+  }
+
+  assignMeter(config) {
+    this.barStarts = null;
+    if (Array.isArray(config?.barStarts) && config.barStarts.length) {
+      this.barStarts = config.barStarts;
+    }
+    const explicit = Number(config?.beatsPerBar);
+    if (explicit > 0) {
+      this.beatsPerBar = explicit;
+      return;
+    }
+    if (config?.applicationId) {
+      try {
+        const form = formForApplication(config.applicationId);
+        const starts = formBarStarts(form);
+        if (starts.length) this.barStarts = starts;
+        const meter = formMeterBeats(form);
+        this.beatsPerBar = meter > 0 ? meter : 4;
+        return;
+      } catch { /* Fall through to 4/4. */ }
+    }
+    this.beatsPerBar = 4;
   }
 
   async ensure() {
@@ -220,19 +261,53 @@ export class Transport {
     return beats;
   }
 
+  barStartsForSnapshot() {
+    if (Array.isArray(this.barStarts) && this.barStarts.length) return this.barStarts;
+    if (Array.isArray(this.lastConfig?.barStarts) && this.lastConfig.barStarts.length) return this.lastConfig.barStarts;
+    const applicationId = this.lastConfig?.applicationId;
+    if (!applicationId) return null;
+    try {
+      const starts = formBarStarts(formForApplication(applicationId));
+      return starts.length ? starts : null;
+    } catch {
+      return null;
+    }
+  }
+
   snapshot() {
     const beats = this.playing ? this.currentBeats() : this.pausedBeats;
     const inCountIn = (this.playing || this.paused) && beats < 0;
     const formBeats = Math.max(0, beats);
-    const bars = Math.max(1, this.chorusLengthBeats / 4);
+    let bar = 0;
+    let beatInBar = 0;
+    if (!inCountIn) {
+      const starts = this.barStartsForSnapshot();
+      if (Array.isArray(starts) && starts.length) {
+        const length = this.chorusLengthBeats > 0 ? this.chorusLengthBeats : 0;
+        const pos = length > 0 ? formBeats % length : formBeats;
+        const startAt = (row) => (typeof row === "number" ? row : row.start);
+        let index = 0;
+        for (let i = 1; i < starts.length; i += 1) {
+          if (startAt(starts[i]) <= pos + 1e-6) index = i;
+          else break;
+        }
+        bar = index + 1;
+        beatInBar = Math.floor(Math.max(0, pos - startAt(starts[index])) + 1e-6) + 1;
+      } else {
+        const meter = this.meterBeats();
+        const bars = Math.max(1, this.chorusLengthBeats / meter);
+        bar = Math.floor(formBeats / meter) % bars + 1;
+        beatInBar = Math.floor(formBeats % meter) + 1;
+      }
+    }
     return {
       playing: this.playing,
       paused: this.paused,
       ended: this.ended,
       beats,
       inCountIn,
-      bar: inCountIn ? 0 : Math.floor(formBeats / 4) % bars + 1,
-      beatInBar: inCountIn ? 0 : Math.floor(formBeats % 4) + 1,
+      bar,
+      beatInBar,
       sampleStatus: this.sampleStatus,
       sampleNotice: this.sampleNotice,
     };
@@ -485,9 +560,15 @@ export class Transport {
       if (run.pending) {
         // Schedule the downbeat ahead of time, while the playhead still tracks the current segment.
         const length = this.chorusLengthBeats;
+        const beatsPerBar = this.beatsPerBar;
+        const barStarts = this.barStarts;
         this.armChorus(run.pending.config, { countIn: false, fromBeat: 0, origin: boundary });
         run.pending.lengthBeats = this.chorusLengthBeats;
+        run.pending.beatsPerBar = this.beatsPerBar;
+        run.pending.barStarts = this.barStarts;
         this.chorusLengthBeats = length;
+        this.beatsPerBar = beatsPerBar;
+        this.barStarts = barStarts;
       }
     }
     if (remaining > 0 || !run.pending) return;
@@ -495,11 +576,14 @@ export class Transport {
     run.pending = undefined;
     this.startedAt = boundary;
     this.chorusLengthBeats = next.lengthBeats;
+    this.beatsPerBar = next.beatsPerBar;
+    this.barStarts = next.barStarts;
     this.lastConfig = next.config;
     next.onStart();
   }
 
   armChorus(config, { countIn, fromBeat, origin = this.startedAt }) {
+    this.assignMeter(config);
     const sampled = this.samplesReady();
     const source = config.events ?? livePlaybackEvents(config, { sampled });
     const events = source.filter((event) => eventIsAudibleFrom(event, fromBeat));
@@ -518,6 +602,7 @@ export class Transport {
     this.tempo = config.tempo;
     this.swing = config.swing;
     this.looping = config.looping;
+    this.assignMeter(config);
     // Adjacent segments share the same tempo and mix. The selector returns null to end playback.
     this.continuation = nextSegment ? { select: nextSegment, pending: undefined } : null;
     this.cueGain = config.cueGain ?? 1;

@@ -7,7 +7,7 @@ import { closeSheet } from "./dialogs.js";
 
 export function setupPracticeUI({ onPractice, onChanged, onSaveChart, onManageCharts }) {
   const catalog = PRACTICE_CATALOG;
-  let selected = loadMyCharts(catalog.charts);
+  let selected = loadMyCharts(catalog.charts, undefined, { allowUnknown: true });
   let currentGroup = null;
   let currentVariantId = null;
   const picker = document.getElementById("application-charts");
@@ -139,7 +139,7 @@ export function setupPracticeUI({ onPractice, onChanged, onSaveChart, onManageCh
     openApplication,
     getSelected: () => [...selected],
     setSelected(ids) {
-      const next = normalizeMyCharts(ids, catalog.charts);
+      const next = normalizeMyCharts(ids, catalog.charts, { allowUnknown: true });
       if (JSON.stringify(next) === JSON.stringify(selected)) return;
       selected = next;
       renderPicker();

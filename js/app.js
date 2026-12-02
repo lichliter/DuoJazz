@@ -8,7 +8,7 @@ import {
   learnBeatsFor,
   formBeatsFor,
 } from "./music.js";
-import { INSTRUMENTS, instrumentOrDefault } from "./instruments.js";
+import { INSTRUMENTS, instrumentOrDefault, writtenSemitones } from "./instruments.js";
 import { APP_VERSION } from "./version.js";
 import { Transport } from "./audio.js";
 import {
@@ -114,8 +114,15 @@ import {
 import { parseTabState, tabSearch } from "./tabs.js";
 import { chartGrid, chartKeyChoices } from "./charts.js";
 import { formatSessionApplicationLabel } from "./application-harmony.js";
-import { applicationById, PRACTICE_CATALOG, CHART_LIBRARY, CHART_MODULES } from "./registry.js";
+import { applicationById, PRACTICE_CATALOG, CHART_LIBRARY, CHART_MODULES, chartById, formBarStarts, formForApplication, isBuiltInChart, registerDynamicChart } from "./registry.js";
 import { MY_CHARTS_KEY, MY_LICKS_KEY, loadMyCharts, loadMyLicks } from "./practice-catalog.js";
+import {
+  hydrateCachedRotationCharts,
+  loadBrowseCharts,
+  pruneOfflineChartCache,
+  resolveChartById,
+  saveChartToOfflineCache,
+} from "./chart-catalog.js";
 import { gradedMasteryPercent } from "./library-progress.js";
 import { setupLibraryPicker } from "./library-ui.js";
 import { setupLibraryPreview } from "./library-preview.js";
@@ -163,7 +170,7 @@ import { createCloudSettings, changedPreferences } from "./cloud-settings.js";
 import { closeSheet, initDialogInteractions } from "./dialogs.js";
 import { collectElements } from "./app-dom.js";
 import { createHomeView } from "./app-home.js";
-import { createChartsView, renderChartGrid } from "./app-charts.js";
+import { chartScreenIsOpen, createChartsView, renderChartGrid } from "./app-charts.js";
 import { createWrapupView, sessionVinylTier } from "./app-wrapup.js";
 
 initDialogInteractions();
@@ -884,12 +891,26 @@ async function beginTimedChart() {
 
 function renderTimedPosition(snap = transport.snapshot()) {
   if (!isTimedChart()) return;
-  const length = formBeatsFor(lessonById(session.lessonId).applicationId);
+  const lesson = lessonById(session.lessonId);
+  const barStarts = formBarStarts(formForApplication(lesson.applicationId));
+  const barCount = barStarts.length;
+  const length = formBeatsFor(lesson.applicationId);
+  let bar = 1;
+  let beat = 1;
+  if (snap.beats >= 0 && barStarts.length) {
+    let index = 0;
+    for (let i = 0; i < barStarts.length; i += 1) {
+      if (barStarts[i].start <= snap.beats) index = i;
+      else break;
+    }
+    bar = index + 1;
+    beat = Math.floor(snap.beats - barStarts[index].start) + 1;
+  }
   const position = document.getElementById('timed-chart-position');
-  position.textContent = !timedRunActive ? `${length / 4} bars · one complete run`
+  position.textContent = !timedRunActive ? `${barCount} bars · one complete run`
     : !snap.playing ? 'Getting ready…'
     : snap.inCountIn ? `Count in · ${Math.max(1, Math.ceil(-snap.beats))}`
-    : `Bar ${snap.bar} of ${length / 4} · Beat ${snap.beatInBar}`;
+    : `Bar ${bar} of ${barCount} · Beat ${beat}`;
   document.getElementById('timed-chart-progress').value = Math.max(0, snap.beats ?? 0) / length;
 }
 
@@ -1120,8 +1141,12 @@ function restoreLastRotation() {
   } catch {
     // Open the default rotation when browser storage is unavailable.
   }
+  const savedTune = saved?.tune;
+  const tune = typeof savedTune === "string" && (
+    CHART_LIBRARY.some(chart => chart.id === savedTune) || /^[a-z0-9-]+$/.test(savedTune)
+  ) ? savedTune : null;
   nav = saved?.tab === "charts"
-    ? { tab: "charts", tune: CHART_LIBRARY.some(chart => chart.id === saved.tune) ? saved.tune : null }
+    ? { tab: "charts", tune }
     : { tab: "licks", tune: null };
   lastChartTune = nav.tune;
   writeTabUrl(true);
@@ -1133,23 +1158,45 @@ function rememberRotation() {
   writeStoredJson(lastRotationKey(), nav);
 }
 
+function bumpChartNav() {
+  globalThis.chartNavSeq = (globalThis.chartNavSeq || 0) + 1;
+  return globalThis.chartNavSeq;
+}
+
+function openResolvedChart(id, seq) {
+  if (seq !== (globalThis.chartNavSeq || 0)) return false;
+  selectTab("charts", { tune: id });
+  els.charts?.querySelector(".module-banner")?.focus({ preventScroll: true });
+  return true;
+}
+
 function selectTab(tab, { tune = undefined, replace = false } = {}) {
+  globalThis.chartNavSeq = (globalThis.chartNavSeq || 0) + 1;
   if (tab === "settings") {
     openSettings();
     return;
   }
   saveTabScroll();
   if (tab === "charts") {
-    if (tune !== undefined) lastChartTune = tune;
     const rotation = practiceUI.getSelected();
-    if (!rotation.includes(lastChartTune)) lastChartTune = rotation[0] ?? null;
-    nav = { tab: "charts", tune: lastChartTune };
-    // Saving can synchronously render via account progress sync. Publish the new chart first.
-    if (cloudSettings.userId && lastChartTune) cloudSettings.set({ selectedChartId: lastChartTune });
+    const preview = typeof tune === "string" && !rotation.includes(tune);
+    if (preview) {
+      nav = { tab: "charts", tune };
+    } else {
+      if (tune !== undefined) lastChartTune = tune;
+      const knownTune = rotation.includes(lastChartTune)
+        || CHART_LIBRARY.some(chart => chart.id === lastChartTune)
+        || (typeof lastChartTune === "string" && /^[a-z0-9-]+$/.test(lastChartTune));
+      if (!knownTune) lastChartTune = rotation[0] ?? null;
+      nav = { tab: "charts", tune: lastChartTune };
+      // Saving can synchronously render via account progress sync. Publish the new chart first.
+      if (cloudSettings.userId && lastChartTune && rotation.includes(lastChartTune)) cloudSettings.set({ selectedChartId: lastChartTune });
+      rememberRotation();
+    }
   } else {
     nav = { tab, tune: null };
+    rememberRotation();
   }
-  rememberRotation();
   writeTabUrl(replace);
   render();
   restoreTabScroll();
@@ -1192,13 +1239,14 @@ function openSetup(lessonId) {
 
 function startPracticeApplication(lessonId) {
   const lesson = lessonById(lessonId);
-  const chart = CHART_LIBRARY.find(chart => chart.id === lesson.tuneId);
+  const chart = chartById(lesson.tuneId);
   if (!chart) return startLesson(lessonId);
   const delta = getKey(chartConcertKey(chart)).pc - getKey(chart.key).pc;
   startLesson(lessonId, { keyId: transposeToneKey(lesson.defaultKeyId, delta) });
 }
 
 function openQuickView() {
+  globalThis.chartNavSeq = (globalThis.chartNavSeq || 0) + 1;
   libraryPicker.open(nav.tab === 'charts' ? 'charts' : 'licks');
 }
 
@@ -1227,6 +1275,7 @@ function currentHomeModuleId() {
 }
 
 function selectModule(id, { preview = false } = {}) {
+  globalThis.chartNavSeq = (globalThis.chartNavSeq || 0) + 1;
   if (preview && !rotationLickIds().includes(id)) {
     selectedModuleId = id;
     deepLinkOverrides.module = id;
@@ -1810,7 +1859,11 @@ function renderSessionChart() {
   host.hidden = !lesson.chartId || (lesson.kind !== "learn" && !lesson.chartPractice);
   if (host.hidden) return;
 
-  const chart = CHART_LIBRARY.find(({ id }) => id === lesson.chartId);
+  const chart = chartById(lesson.chartId);
+  if (!chart) {
+    host.hidden = true;
+    return;
+  }
   const concertKeyId = sessionChartConcertKey(chart, lesson);
   const gridKey = [chart.id, concertKeyId, session.instrumentId].join(":");
   if (host.dataset.chartKey !== gridKey) {
@@ -2327,7 +2380,22 @@ function rotationChart() {
 }
 
 function currentChart() {
+  if (nav.tab === "charts" && nav.tune) {
+    const preview = CHART_LIBRARY.find(chart => chart.id === nav.tune);
+    if (preview) return preview;
+  }
   return rotationChart() ?? CHART_LIBRARY[0];
+}
+
+function chartKeyLabel(chart) {
+  if (!chart) return "";
+  const concertId = chartConcertKey(chart);
+  const instrumentId = prefs.instrumentId ?? prefs.displayMode ?? "piano";
+  const quality = chart.keyQuality === "major" ? "major" : "minor";
+  const homeConcert = getKey(concertId).pc === getKey(chart.key).pc
+    && writtenSemitones(instrumentId) % 12 === 0;
+  if (homeConcert && chart.keyName) return chart.keyName;
+  return displayKey(getKey(concertId), instrumentId, quality).name;
 }
 
 function chartKeyStorageKey(chart) {
@@ -2362,7 +2430,7 @@ function sessionChartConcertKey(chart, lesson) {
 
 function renderSessionChartKey() {
   const lesson = lessonById(session.lessonId);
-  const chart = CHART_LIBRARY.find(({ id }) => id === lesson.chartId);
+  const chart = chartById(lesson.chartId);
   const button = els.sessionChartKey;
   button.hidden = !chart;
   if (!chart) return;
@@ -2375,7 +2443,7 @@ function renderSessionChartKey() {
 function openChartKeyModal() {
   if (session?.screen !== "session") return;
   const lesson = lessonById(session.lessonId);
-  const chart = CHART_LIBRARY.find(({ id }) => id === lesson.chartId);
+  const chart = chartById(lesson.chartId);
   if (!chart) return;
   halt();
   resetPitchTake();
@@ -2411,6 +2479,76 @@ function applySessionChartKey(chart, keyId) {
   closeSheet(els.chartKeyModal);
 }
 
+function offlineChartViewerId() {
+  return cloudSettings.userId ?? "guest";
+}
+
+function rememberChartOffline(chart) {
+  if (chart?.id && !isBuiltInChart(chart.id)) {
+    saveChartToOfflineCache(chart, { viewerId: offlineChartViewerId() });
+  }
+}
+
+const chartLoads = new Map();
+function ensureChartReady(id) {
+  if (!id || chartById(id)) return Promise.resolve(chartById(id) ?? null);
+  const pending = chartLoads.get(id);
+  if (pending) return pending;
+  const job = resolveChartById(id).then((chart) => {
+    chartLoads.delete(id);
+    return chart ?? null;
+  }).catch(() => {
+    chartLoads.delete(id);
+    return null;
+  });
+  chartLoads.set(id, job);
+  return job;
+}
+
+function ensureChartsReady(ids, { cacheIds = [] } = {}) {
+  const seq = globalThis.chartNavSeq || 0;
+  const cache = new Set(cacheIds);
+  const originViewerId = offlineChartViewerId();
+  for (const id of ids) {
+    if (!id) continue;
+    const ready = chartById(id);
+    if (ready) {
+      if (cache.has(id)) rememberChartOffline(ready);
+      continue;
+    }
+    void ensureChartReady(id).then((chart) => {
+      if (!chart) return;
+      const sameViewer = offlineChartViewerId() === originViewerId;
+      const stillEnrolled = practiceUI.getSelected().includes(id);
+      if (cache.has(id) && sameViewer && stillEnrolled) rememberChartOffline(chart);
+      if (seq !== (globalThis.chartNavSeq || 0)) return;
+      if (els.quickView?.open) libraryPicker.render();
+      render();
+    });
+  }
+}
+
+function isChartInRotation(id) {
+  return practiceUI.getSelected().includes(id);
+}
+
+function addChartToRotation(chart) {
+  if (!chart?.id) return;
+  rememberChartOffline(chart);
+  void registerDynamicChart(chart).then(() => render());
+  const next = [...new Set([...practiceUI.getSelected(), chart.id])];
+  practiceUI.setSelected(next);
+  lastChartTune = chart.id;
+  if (nav.tab === "charts") nav = { tab: "charts", tune: chart.id };
+  rememberRotation();
+  writeTabUrl(true);
+  if (cloudSettings.userId) {
+    cloudSettings.setChart(chart.id, true);
+    cloudSettings.set({ selectedChartId: chart.id });
+  } else writeStoredJson(MY_CHARTS_KEY, practiceUI.getSelected());
+  render();
+}
+
 function startChartTones(kind, chart = currentChart()) {
   const delta = getKey(chartConcertKey(chart)).pc - getKey(chart.key).pc;
   const parent = CHART_MODULES.find(module => module.id === `chart-${chart.id}`);
@@ -2430,6 +2568,8 @@ const { openChartApplications, renderCharts } = createChartsView({
   getRotationLicks: () => lickRotation,
   currentChart,
   chartConcertKey,
+  isChartInRotation,
+  addChartToRotation,
   keysByLesson,
   startChartTones,
   startPracticeApplication,
@@ -2458,10 +2598,10 @@ function render(snap = transport.snapshot()) {
   renderCopy(snap);
   if (onHome) renderHome();
   if (onCharts) {
-    const hasChart = Boolean(rotationChart());
-    document.getElementById("chart-rotation-empty").hidden = hasChart;
-    els.charts.querySelector(".lesson-path").hidden = !hasChart;
-    if (hasChart) renderCharts();
+    const visible = chartScreenIsOpen(nav.tune, CHART_LIBRARY, rotationChart());
+    document.getElementById("chart-rotation-empty").hidden = visible;
+    els.charts.querySelector(".lesson-path").hidden = !visible;
+    if (visible) renderCharts();
   }
   if (onHome || els.settingsModal?.open) renderSettings();
   if (screen === "session") {
@@ -2730,19 +2870,20 @@ function handleTransportEnded() {
 }
 transport.onEnded = handleTransportEnded;
 
+await hydrateCachedRotationCharts({ viewerId: offlineChartViewerId() }).catch((error) => console.error(error));
+
 const libraryPicker = setupLibraryPicker({
   modules: MODULES, charts: CHART_LIBRARY,
+  loadBrowseCharts,
   ...setupLibraryPreview(() => prefs),
-  chartKeyLabel: chart => {
-    const key = displayKey(getKey(chartConcertKey(chart)), prefs.instrumentId, chart.keyQuality);
-    return `${key.shortName} ${chart.keyQuality === "major" ? "major" : "minor"}`;
-  },
+  chartKeyLabel,
+  onNavigation: bumpChartNav,
   getProgress: type => {
     const progress = normalizeMastery(shownMastery());
     const items = type === 'licks' ? MODULES : CHART_MODULES;
     return Object.fromEntries(items.map(item => {
       const lessons = item.lessons.filter(lesson => lesson.kind === 'learn' || lesson.kind === 'master');
-      const chart = type === 'charts' ? CHART_LIBRARY.find(chart => item.id === `chart-${chart.id}`) : null;
+      const chart = type === 'charts' ? chartById(item.id.replace(/^chart-/, "")) : null;
       const delta = chart ? getKey(chartConcertKey(chart)).pc - getKey(chart.key).pc : 0;
       return [chart?.id ?? item.id, gradedMasteryPercent(lessons, progress, lesson => chart
         ? [transposeToneKey(lesson.defaultKeyId, delta)] : TWELVE_KEY_IDS)];
@@ -2752,7 +2893,7 @@ const libraryPicker = setupLibraryPicker({
   currentId: type => type === 'licks'
     ? (rotationLickIds().includes(selectedModuleId) ? selectedModuleId : "chord-tones")
     : rotationChart()?.id,
-  onEnrollment(type, id, selected) {
+  onEnrollment(type, id, selected, item) {
     if (type === 'licks') {
       lickRotation = selected ? [...new Set([...lickRotation, id])] : lickRotation.filter(value => value !== id);
       if (!selected && selectedModuleId === id) rememberModule("chord-tones");
@@ -2760,9 +2901,22 @@ const libraryPicker = setupLibraryPicker({
       else writeStoredJson(MY_LICKS_KEY, lickRotation);
       if (selected && selectedModuleId === id && deepLinkOverrides.module === id) rememberModule(id);
     } else {
-      const charts = practiceUI.getSelected();
-      const nextCharts = selected ? [...charts, id] : charts.filter(value => value !== id);
+      const nextCharts = selected
+        ? [...new Set([...practiceUI.getSelected(), id])]
+        : practiceUI.getSelected().filter(value => value !== id);
+      if (selected && item?.id) {
+        rememberChartOffline(item);
+        void registerDynamicChart(item).then(() => render());
+      } else if (selected) {
+        const originViewerId = offlineChartViewerId();
+        void ensureChartReady(id).then((chart) => {
+          if (!chart) return;
+          if (offlineChartViewerId() === originViewerId && practiceUI.getSelected().includes(id)) rememberChartOffline(chart);
+          render();
+        });
+      }
       practiceUI.setSelected(nextCharts);
+      if (!selected) pruneOfflineChartCache(practiceUI.getSelected(), { viewerId: offlineChartViewerId() });
       if (cloudSettings.userId) cloudSettings.setChart(id, selected);
       else writeStoredJson(MY_CHARTS_KEY, practiceUI.getSelected());
     }
@@ -2770,8 +2924,13 @@ const libraryPicker = setupLibraryPicker({
   },
   onPick(type, id) {
     if (type === 'charts') {
-      selectTab('charts', { tune: id });
-      els.charts.querySelector('.module-banner')?.focus({ preventScroll: true });
+      const seq = bumpChartNav();
+      const finish = (chart) => {
+        if (!chart || seq !== (globalThis.chartNavSeq || 0)) return;
+        openResolvedChart(id, seq);
+      };
+      if (chartById(id)) finish(chartById(id));
+      else void ensureChartReady(id).then(finish);
     } else {
       selectTab('licks');
       selectModule(id, { preview: true });
@@ -2782,6 +2941,12 @@ const libraryPicker = setupLibraryPicker({
 const practiceUI = setupPracticeUI({
   onPractice: startPracticeApplication, onChanged: renderStorageNotice,
   onSaveChart: (id, selected) => {
+    const chart = chartById(id);
+    if (selected && chart) {
+      rememberChartOffline(chart);
+      void registerDynamicChart(chart);
+    }
+    if (!selected) pruneOfflineChartCache(practiceUI.getSelected(), { viewerId: offlineChartViewerId() });
     if (cloudSettings.userId) cloudSettings.setChart(id, selected);
     else writeStoredJson(MY_CHARTS_KEY, practiceUI.getSelected());
   },
@@ -2791,7 +2956,7 @@ function guestLegacySettings() {
   return {
     ...loadPrefs(),
     selectedModuleId: loadSelectedModule(),
-    myCharts: loadMyCharts(PRACTICE_CATALOG.charts),
+    myCharts: loadMyCharts(PRACTICE_CATALOG.charts, undefined, { allowUnknown: true }),
     myLicks: loadMyLicks(MODULES),
   };
 }
@@ -2828,6 +2993,10 @@ function enrollFromProgress(progress, previous = progress) {
   const savedCharts = nextCharts.length === currentCharts.length || writeStoredJson(MY_CHARTS_KEY, nextCharts);
   lickRotation = nextLicks;
   practiceUI.setSelected(nextCharts);
+  for (const id of charts) {
+    const chart = chartById(id);
+    if (chart) rememberChartOffline(chart);
+  }
   if (importGuest) {
     guestRotationImported = true;
     if (savedLicks && savedCharts) writeStoredJson(ROTATION_IMPORTED_KEY, true);
@@ -2854,9 +3023,10 @@ function applyGuestSettings() {
   if (session && !playback.playing && !playback.paused && rapidPhase === "idle") {
     session = { ...session, tempo: lessonTempo(prefs, session.lessonId) };
   }
-  practiceUI.setSelected(loadMyCharts(PRACTICE_CATALOG.charts));
+  practiceUI.setSelected(loadMyCharts(PRACTICE_CATALOG.charts, undefined, { allowUnknown: true }));
   lickRotation = loadMyLicks(MODULES);
-  if (!nav.tune) lastChartTune = CHART_LIBRARY[0].id;
+  if (!nav.tune) lastChartTune = practiceUI.getSelected()[0] ?? CHART_LIBRARY[0].id;
+  ensureChartsReady([nav.tune, lastChartTune, ...practiceUI.getSelected()], { cacheIds: practiceUI.getSelected() });
   if (els.quickView?.open) libraryPicker.render();
   render();
 }
@@ -2875,7 +3045,13 @@ function applyAccountSettings() {
   }
   practiceUI.setSelected(values.myCharts ?? []);
   lickRotation = (values.myLicks ?? []).filter(id => MODULES.some(module => module.id === id));
-  if (!nav.tune) lastChartTune = values.selectedChartId ?? CHART_LIBRARY[0].id;
+  if (!nav.tune) {
+    const saved = values.selectedChartId;
+    lastChartTune = typeof saved === "string" && /^[a-z0-9-]+$/.test(saved)
+      ? saved
+      : (practiceUI.getSelected()[0] ?? CHART_LIBRARY[0].id);
+  }
+  ensureChartsReady([nav.tune, lastChartTune, ...practiceUI.getSelected()], { cacheIds: practiceUI.getSelected() });
   const pickerState = JSON.stringify([[...lickRotation].sort(), practiceUI.getSelected().sort(), prefs.instrumentId]);
   if (els.quickView?.open && pickerState !== previousPickerState) libraryPicker.render();
   render();
@@ -2897,9 +3073,11 @@ document.querySelector('#chart-applications [data-close]').addEventListener('cli
 
 els.settingsForm?.addEventListener("submit", (event) => event.preventDefault());
 window.addEventListener("popstate", () => {
+  bumpChartNav();
   nav = parseTabState(location.search);
-  if (nav.tab === "charts") lastChartTune = nav.tune;
-  rememberRotation();
+  const enrolledChart = nav.tab === "charts" && practiceUI.getSelected().includes(nav.tune);
+  if (enrolledChart) lastChartTune = nav.tune;
+  if (nav.tab !== "charts" || enrolledChart) rememberRotation();
   render();
 });
 els.sessionExit.addEventListener("click", exitSession);
@@ -2991,10 +3169,12 @@ els.wrapupNext?.addEventListener("click", () => {
   if (next.kind === "chart-tones") {
     if (next.chartId && next.chartId !== currentChart().id) {
       nav = { tab: "charts", tune: next.chartId };
-      lastChartTune = next.chartId;
-      rememberRotation();
+      if (practiceUI.getSelected().includes(next.chartId)) {
+        lastChartTune = next.chartId;
+        rememberRotation();
+        if (cloudSettings.userId) cloudSettings.set({ selectedChartId: lastChartTune });
+      }
       writeTabUrl(false);
-      if (cloudSettings.userId) cloudSettings.set({ selectedChartId: lastChartTune });
     }
     startChartTones(next.mode);
     return;
@@ -3002,8 +3182,10 @@ els.wrapupNext?.addEventListener("click", () => {
   if (next.kind === "chart-integration") {
     if (next.chartId) {
       nav = { tab: "charts", tune: next.chartId };
-      lastChartTune = next.chartId;
-      rememberRotation();
+      if (practiceUI.getSelected().includes(next.chartId)) {
+        lastChartTune = next.chartId;
+        rememberRotation();
+      }
       writeTabUrl(false);
     }
     exitSession();
@@ -3276,6 +3458,7 @@ try {
   applyDeepLink();
   renderSetup();
   render();
+  ensureChartsReady([nav.tune, lastChartTune]);
   if (new URLSearchParams(location.search).get("sheet") === "modules") {
     openQuickView();
   }
@@ -3291,9 +3474,15 @@ void initAccount({
   settings: cloudSettings,
   onSettings: applyAccountSettings,
   onSettingsAccount(id) {
+    bumpChartNav();
     cloudSettings.activate(id, id ? guestLegacySettings() : {});
     restoreLastRotation();
     showNoteNames = loadShowNoteNames();
+    const viewerId = id || "guest";
+    void hydrateCachedRotationCharts({ viewerId }).then(() => {
+      if (els.quickView?.open) libraryPicker.render();
+      render();
+    }).catch((error) => console.error(error));
     if (id) applyAccountSettings();
     else applyGuestSettings();
   },
