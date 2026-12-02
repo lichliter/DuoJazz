@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMPILED_TUNES, CORPUS } from "../catalog/ireal-tunes.js";
-import { chartGrid } from "./charts.js";
+import { chartGrid, chartTuneRow } from "./charts.js";
+import { displayKey, getKey } from "./music.js";
 import { formTimeline, matchApplication } from "./practice-catalog.js";
 import { deriveTuneForms, tuneFormBars, tuneFormId } from "./tunes.js";
 import { INSTRUMENTS } from "./instruments.js";
@@ -63,7 +64,7 @@ test("Jazz 1460 corpus count, source checksum, and content checksum", () => {
   assert.equal(CORPUS.problemCount, 0);
   assert.equal(CORPUS.decodedBytes, 455937);
   assert.equal(CORPUS.decodedSha256, "861a74bd5f908efca0565de032bb60c3bf6ba0fb197782471bd6cd64da92224a");
-  assert.equal(CORPUS.contentSha256, "1cbe90f4735dd342c622f8c15e576f0f5416ee6de2b909dc3791f4b704163276");
+  assert.equal(CORPUS.contentSha256, "e162e6aad39f56a8894e9ba8709540a6c3d84b63cd02725b06c42b8705863d45");
   assert.equal(fingerprintTunes(COMPILED_TUNES), CORPUS.contentSha256);
   assert.equal(CORPUS.sourceUrl, "https://forums.irealpro.com/threads/jazz-1460-standards.12753/");
   assert.match(CORPUS.lineage, /1410/);
@@ -260,6 +261,25 @@ test("representative charts keep sections, repeats, endings, slashes, alts, and 
   assert.equal(chordNames(tuneNamed("Black Narcissus")).includes("C♭△7♯11"), true);
   const moved = chartGrid(tuneNamed("Black Narcissus"), { concertKeyId: "A" });
   assert.equal(moved.writtenKey, "Am");
+
+  const day = tuneNamed("Mr. Day");
+  assert.equal(day.key, "F#");
+  assert.equal(day.keyQuality, "major");
+  assert.equal(day.keyLabel, "F♯");
+  assert.equal(day.keyName, "F♯ major");
+  assert.equal(chartTuneRow(day).key, "F♯");
+  assert.equal(chartGrid(day).writtenKey, "F♯");
+  assert.equal(chartGrid(day).writtenKeyName, "F♯ major");
+  assert.equal(chartGrid(day).rows[0].bars[0].chords[0].name, "F♯13sus");
+  const dayInG = chartGrid(day, { concertKeyId: "G" });
+  assert.equal(dayInG.writtenKey, "G");
+  assert.equal(dayInG.writtenKeyName, "G major");
+  assert.equal(dayInG.rows[0].bars[0].chords[0].name, "G13sus");
+  const dayTrumpet = chartGrid(day, { instrumentId: "trumpet" });
+  assert.equal(dayTrumpet.writtenKey, "A♭");
+  assert.equal(dayTrumpet.writtenKeyName, "A♭ major");
+  assert.equal(dayTrumpet.rows[0].bars[0].chords[0].name, "A♭13sus");
+  assert.equal(chartGrid(day, { instrumentId: "trombone" }).writtenKey, "F♯");
 
   const blues = chartGrid(tuneNamed("502 Blues"));
   assert.equal(blues.timeSignature, "3/4");
@@ -670,6 +690,78 @@ test("the importer leaves the destination alone unless the playlist is complete"
   assert.match(dumped.stdout, /-7/);
   assert.equal(readFileSync(dest, "utf8"), catalog);
 });
+
+test("home headings keep a source spelling that disagrees with the default key name", () => {
+  const mismatches = [
+    ["F#", "F♯", "F♯ major", "F#", "major"],
+    ["G#-", "G♯m", "G♯ minor", "Ab", "minor"],
+    ["G#", "G♯", "G♯ major", "Ab", "major"],
+    ["C#", "C♯", "C♯ major", "C#", "major"],
+    ["Cb", "C♭", "C♭ major", "B", "major"],
+    ["Cb-", "C♭m", "C♭ minor", "B", "minor"],
+    ["D#", "D♯", "D♯ major", "Eb", "major"],
+    ["D#-", "D♯m", "D♯ minor", "Eb", "minor"],
+    ["A#", "A♯", "A♯ major", "Bb", "major"],
+    ["A#-", "A♯m", "A♯ minor", "Bb", "minor"],
+    ["Db-", "D♭m", "D♭ minor", "Db", "minor"],
+    ["Gb-", "G♭m", "G♭ minor", "Gb", "minor"],
+    ["B#", "B♯", "B♯ major", "C", "major"],
+    ["B#-", "B♯m", "B♯ minor", "C", "minor"],
+    ["Fb", "F♭", "F♭ major", "E", "major"],
+    ["Fb-", "F♭m", "F♭ minor", "E", "minor"],
+    ["E#", "E♯", "E♯ major", "F", "major"],
+    ["E#-", "E♯m", "E♯ minor", "F", "minor"],
+  ];
+  for (const [raw, label, name, id, quality] of mismatches) {
+    const info = keyInfo(raw);
+    assert.equal(info.problem, null, raw);
+    assert.equal(info.id, id, raw);
+    assert.equal(info.quality, quality, raw);
+    assert.equal(info.keyLabel, label, raw);
+    assert.equal(info.keyName, name, raw);
+    const named = displayKey(getKey(info.id), "concert", info.quality);
+    assert.notEqual(named.shortName, info.keyLabel, raw);
+    assert.notEqual(named.name, info.keyName, raw);
+  }
+  for (const raw of ["C", "F", "Bb", "Eb", "Ab", "Db", "Gb", "G", "D", "A", "E", "B", "C-", "C#-", "F#-", "Ab-", "Bb-", "A-", "E-", "B-", "D-", "G-", "F-", "Eb-"]) {
+    const info = keyInfo(raw);
+    assert.equal(info.problem, null, raw);
+    assert.equal(info.keyLabel, null, raw);
+    assert.equal(info.keyName, null, raw);
+    const named = displayKey(getKey(info.id), "concert", info.quality);
+    assert.equal(named.shortName, printedDefault(raw), raw);
+    assert.equal(named.name, info.quality === "minor" ? `${printedDefault(raw).replace(/m$/, "")} minor` : `${printedDefault(raw)} major`, raw);
+  }
+  assert.equal(tuneNamed("Tune Up").keyLabel, undefined);
+
+  const labeled = COMPILED_TUNES.filter((tune) => tune.keyLabel);
+  assert.ok(labeled.some((tune) => tune.title === "Mr. Day" && tune.keyLabel === "F♯"));
+  assert.ok(labeled.some((tune) => tune.keyLabel === "G♯m"));
+  for (const tune of labeled) {
+    const quality = tune.keyQuality === "major" ? "major" : "minor";
+    assert.equal(chartTuneRow(tune).key, tune.keyLabel, tune.title);
+    const home = chartGrid(tune);
+    assert.equal(home.writtenKey, tune.keyLabel, tune.title);
+    assert.equal(home.writtenKeyName, tune.keyName, tune.title);
+    assert.equal(chartGrid(tune, { instrumentId: "trombone" }).writtenKey, tune.keyLabel, `${tune.title} trombone`);
+    const targetId = getKey(tune.key).pc === 0 ? "G" : "C";
+    const moved = chartGrid(tune, { concertKeyId: targetId });
+    const named = displayKey(getKey(targetId), "concert", quality);
+    assert.equal(moved.concertKeyId, targetId, tune.title);
+    assert.equal(moved.writtenKey, named.shortName, tune.title);
+    assert.equal(moved.writtenKeyName, named.name, tune.title);
+    assert.notEqual(moved.writtenKey, tune.keyLabel, tune.title);
+    const trumpet = chartGrid(tune, { instrumentId: "trumpet" });
+    assert.notEqual(trumpet.writtenKey, tune.keyLabel, `${tune.title} trumpet`);
+    assert.notEqual(trumpet.writtenKeyName, tune.keyName, `${tune.title} trumpet`);
+  }
+});
+
+function printedDefault(raw) {
+  const minor = raw.endsWith("-");
+  const name = (minor ? raw.slice(0, -1) : raw).replaceAll("#", "♯").replaceAll("b", "♭");
+  return minor ? `${name}m` : name;
+}
 
 test("every parsed chart renders in all 12 keys on every instrument", { timeout: 120_000 }, () => {
   assert.equal(INSTRUMENTS.length, 7);

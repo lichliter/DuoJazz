@@ -239,6 +239,65 @@ test("contracts match the composed interval, spelling, and rhythm data", () => {
   assert.equal(new Set(sequences).size, sequences.length);
 });
 
+test("advertised pair intervals match every stored semitone and diatonic step", () => {
+  function pairs(id) {
+    const notes = sounding(entryById(id).lick.elements);
+    assert.equal(notes.length % 2, 0, id);
+    const found = [];
+    for (let index = 0; index < notes.length; index += 2) {
+      found.push({
+        semitones: notes[index + 1].interval - notes[index].interval,
+        steps: notes[index + 1].diatonicStep - notes[index].diatonicStep,
+      });
+    }
+    return found;
+  }
+
+  const thirds = entryById("classic-major-thirds");
+  assert.match(thirds.lick.source, /Diatonic thirds/);
+  assert.deepEqual(pairs("classic-major-thirds"), [
+    { semitones: 4, steps: 2 },
+    { semitones: 3, steps: 2 },
+    { semitones: 3, steps: 2 },
+    { semitones: 4, steps: 2 },
+  ]);
+
+  const fourths = entryById("classic-major-fourths");
+  assert.match(fourths.lick.source, /Perfect fourths/);
+  assert.deepEqual(pairs("classic-major-fourths"), [
+    { semitones: 5, steps: 3 },
+    { semitones: 5, steps: 3 },
+    { semitones: 5, steps: 3 },
+    { semitones: 5, steps: 3 },
+  ]);
+
+  const fifths = entryById("classic-major-fifths");
+  assert.match(fifths.lick.source, /Perfect fifths/);
+  assert.match(fifths.module.lessons[0].summary, /5 up to 2/);
+  assert.match(definition("classic-major-fifths", "major-home").description, /5–2/);
+  assert.match(definition("classic-major-fifths", "minor-eleventh").description, /♭7–11/);
+  assert.deepEqual(pairs("classic-major-fifths"), [
+    { semitones: 7, steps: 4 },
+    { semitones: 7, steps: 4 },
+    { semitones: 7, steps: 4 },
+    { semitones: 7, steps: 4 },
+  ]);
+
+  const sixths = entryById("classic-major-sixths");
+  assert.match(sixths.lick.source, /Diatonic sixths/);
+  assert.match(sixths.lick.source, /3–1 is a minor sixth/);
+  assert.match(sixths.lick.source, /1–6, 2–7, and 5–3 are major sixths/);
+  assert.match(sixths.module.lessons[0].summary, /minor sixth 3–1/);
+  assert.match(definition("classic-major-sixths", "major-home").description, /3–1 as a minor sixth/);
+  assert.match(definition("classic-major-sixths", "lydian-from-fifth").description, /7–5 as a minor sixth/);
+  assert.deepEqual(pairs("classic-major-sixths"), [
+    { semitones: 9, steps: 5 },
+    { semitones: 9, steps: 5 },
+    { semitones: 8, steps: 5 },
+    { semitones: 9, steps: 5 },
+  ]);
+});
+
 test("diatonic spelling keeps scale letters in every key, including leading tones and flat sevenths", () => {
   const displayModes = ["concert", "trumpet", "trombone"];
   for (const entry of CLASSIC_LICKS) {

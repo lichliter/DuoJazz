@@ -137,15 +137,15 @@
       "kind": "composed-study",
       "tonalCenter": "C",
       "keyQuality": "major",
-      "intervalsFromTonic": [0, 7, 2, 9, 4, 11, 7, 16],
-      "diatonicSteps": [0, 4, 1, 5, 2, 6, 4, 9],
+      "intervalsFromTonic": [0, 7, 2, 9, 4, 11, 7, 14],
+      "diatonicSteps": [0, 4, 1, 5, 2, 6, 4, 8],
       "durationBeats": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
-      "degrees": ["1", "5", "2", "6", "3", "7", "5", "3"],
-      "rhythm": "Eight eighths filling one bar. The last fifth reaches the third an octave up.",
+      "degrees": ["1", "5", "2", "6", "3", "7", "5", "2"],
+      "rhythm": "Eight eighths filling one bar. The last fifth is 5 up to 2, the 9th: a perfect fifth (7 semitones, 4 letter steps) above 5.",
       "applications": ["major-home", "minor-eleventh"],
       "applicationSoundings": [
-        { "id": "major-home", "degrees": ["1", "5", "2", "6", "3", "7", "5", "3"], "line": "1–5, 2–6, 3–7, and 5–3" },
-        { "id": "minor-eleventh", "degrees": ["♭3", "♭7", "11", "1", "5", "9", "♭7", "5"], "line": "♭3–♭7, 11–1, 5–9, and ♭7–5" }
+        { "id": "major-home", "degrees": ["1", "5", "2", "6", "3", "7", "5", "2"], "line": "1–5, 2–6, 3–7, and 5–2" },
+        { "id": "minor-eleventh", "degrees": ["♭3", "♭7", "11", "1", "5", "9", "♭7", "11"], "line": "♭3–♭7, 11–1, 5–9, and ♭7–11" }
       ]
     },
     {
@@ -157,11 +157,11 @@
       "diatonicSteps": [0, 5, 1, 6, 2, 7, 4, 9],
       "durationBeats": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
       "degrees": ["1", "6", "2", "7", "3", "1", "5", "3"],
-      "rhythm": "Eight eighths filling one bar.",
+      "rhythm": "Eight eighths filling one bar. All four pairs are diatonic sixths (5 letter steps). 1–6, 2–7, and 5–3 are major sixths (9 semitones). 3–1 is a minor sixth (8 semitones).",
       "applications": ["major-home", "lydian-from-fifth"],
       "applicationSoundings": [
-        { "id": "major-home", "degrees": ["1", "6", "2", "7", "3", "1", "5", "3"], "line": "1–6, 2–7, 3–1, and 5–3" },
-        { "id": "lydian-from-fifth", "degrees": ["5", "3", "6", "♯11", "7", "5", "9", "7"], "line": "5–3, 6–♯11, 7–5, and 9–7" }
+        { "id": "major-home", "degrees": ["1", "6", "2", "7", "3", "1", "5", "3"], "line": "1–6, 2–7, and 5–3 as major sixths, and 3–1 as a minor sixth" },
+        { "id": "lydian-from-fifth", "degrees": ["5", "3", "6", "♯11", "7", "5", "9", "7"], "line": "5–3, 6–♯11, and 9–7 as major sixths, and 7–5 as a minor sixth" }
       ],
       "lydianNote": "From the fifth, scale degree 7 of the study is the sharp eleventh of the major chord. The perfect fifth is also present, so the application stays on major seventh and does not use a flat-five quality."
     },

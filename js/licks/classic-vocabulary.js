@@ -136,7 +136,7 @@ function majorFromFifth(description, qualities = MAJOR) {
 // Eight eighths. Leap size is the diatonic interval inside each pair.
 const thirds = [n(0, 0), n(4, 2), n(2, 1), n(5, 3), n(4, 2), n(7, 4), n(5, 3), n(9, 5)];
 const fourths = [n(0, 0), n(5, 3), n(2, 1), n(7, 4), n(4, 2), n(9, 5), n(7, 4), n(12, 7)];
-const fifths = [n(0, 0), n(7, 4), n(2, 1), n(9, 5), n(4, 2), n(11, 6), n(7, 4), n(16, 9)];
+const fifths = [n(0, 0), n(7, 4), n(2, 1), n(9, 5), n(4, 2), n(11, 6), n(7, 4), n(14, 8)];
 const sixths = [n(0, 0), n(9, 5), n(2, 1), n(11, 6), n(4, 2), n(12, 7), n(7, 4), n(16, 9)];
 
 export const CLASSIC_LICKS = [
@@ -178,13 +178,13 @@ export const CLASSIC_LICKS = [
     defaultKeyId: "C",
     elements: fifths,
     homeQuality: "major7",
-    summary: "Play four rising perfect fifths in eighth notes: 1–5, 2–6, 3–7, and 5 up to 3.",
+    summary: "Play four rising perfect fifths in eighth notes: 1–5, 2–6, 3–7, and 5 up to 2.",
     context: "Major · diatonic fifths",
     applications: [
       {
         id: "major-home",
         label: "Major from the root",
-        description: "Leap 1–5, 2–6, 3–7, and 5–3 over major seventh. The line uses the major seventh, so it is not placed on a major sixth chord.",
+        description: "Leap 1–5, 2–6, 3–7, and 5–2 over major seventh. The line uses the major seventh, so it is not placed on a major sixth chord.",
         sourceNote: "major tonic practice",
         exampleTitle: "Major seventh vamp",
         pattern: [{ root: 0, family: "major", beats: 4, qualities: MAJOR, quality: "major7" }],
@@ -192,7 +192,7 @@ export const CLASSIC_LICKS = [
       {
         id: "minor-eleventh",
         label: "Minor 11 from the flat third",
-        description: "The same fifths from the minor chord’s flat third become ♭3–♭7, 11–1, 5–9, and ♭7–5. The eleventh is a leap, so the example chord is minor 11.",
+        description: "The same fifths from the minor chord’s flat third become ♭3–♭7, 11–1, 5–9, and ♭7–11. The eleventh is a leap, so the example chord is minor 11.",
         sourceNote: "minor eleventh practice",
         exampleTitle: "Minor eleventh vamp",
         pattern: [{ root: 9, family: "minor", beats: 4, qualities: MINOR_SEVENTH, quality: "minor11" }],
@@ -202,18 +202,18 @@ export const CLASSIC_LICKS = [
   study({
     id: "classic-major-sixths",
     name: "Major Sixths",
-    concept: "Major sixths stacked in pairs on scale degrees 1, 2, 3, and 5.",
+    concept: "Diatonic sixths stacked in pairs on scale degrees 1, 2, 3, and 5. 1–6, 2–7, and 5–3 are major sixths; 3–1 is a minor sixth.",
     keyQuality: "major",
     defaultKeyId: "C",
     elements: sixths,
     homeQuality: "major7",
-    summary: "Play four rising major sixths in eighth notes: 1–6, 2–7, 3–1, and 5 up to 3.",
+    summary: "Play four rising diatonic sixths in eighth notes: major sixths 1–6, 2–7, and 5–3, and a minor sixth 3–1.",
     context: "Major · diatonic sixths",
     applications: [
       {
         id: "major-home",
         label: "Major from the root",
-        description: "Leap 1–6, 2–7, 3–1, and 5–3 over major seventh. The major seventh keeps this off a major sixth chord.",
+        description: "Leap 1–6, 2–7, and 5–3 as major sixths, and 3–1 as a minor sixth, over major seventh. The major seventh keeps this off a major sixth chord.",
         sourceNote: "major tonic practice",
         exampleTitle: "Major seventh vamp",
         pattern: [{ root: 0, family: "major", beats: 4, qualities: MAJOR, quality: "major7" }],
@@ -221,7 +221,7 @@ export const CLASSIC_LICKS = [
       {
         id: "lydian-from-fifth",
         label: "Lydian from the fifth",
-        description: "The same sixths from the fifth become 5–3, 6–♯11, 7–5, and 9–7. The perfect fifth is still in the line, so the backing stays major seventh rather than a flat-five chord. The sharp eleventh is the Lydian color.",
+        description: "The same sixths from the fifth become 5–3, 6–♯11, and 9–7 as major sixths, and 7–5 as a minor sixth. The perfect fifth is still in the line, so the backing stays major seventh rather than a flat-five chord. The sharp eleventh is the Lydian color.",
         sourceNote: "Lydian major practice",
         exampleTitle: "Lydian major vamp",
         pattern: [{ root: 5, family: "major", beats: 4, qualities: MAJOR, quality: "major7" }],

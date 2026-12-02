@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { matchApplication, variantSoundEnd } from "./practice-catalog.js";
-import { TUNES } from "./tunes.js";
+import { chordFamily, matchApplication, variantSoundEnd } from "./practice-catalog.js";
+import { TUNES, tuneFormBars } from "./tunes.js";
 import {
   EXPLICITLY_ALTERED_QUALITIES,
   auditVariant,
@@ -799,4 +800,167 @@ test("opt-in harmony scan labels a placement and lesson helpers do not load the 
   assert.equal(result.altered, true);
   assert.equal(result.silentHarmony, null);
   assert.deepEqual(result.silentBar, [2]);
+});
+
+test("a chord change between split pickup notes is rejected", async () => {
+  const split = variant(
+    [{ root: 0, family: "minor", beats: 4, qualities: ["minor7", "minor6", "minor"] }],
+    [note(0, 0.5), { type: "rest", beats: 0.5 }, note(2, 0.5), note(0, 2)],
+    { pickupBeats: 1.5 },
+  );
+  const changed = formOf(
+    [chord(0, "dominant7", 3), chord(11, "dominant7", 1)],
+    [chord(0, "minor7")],
+  );
+  const crossed = auditVariant(changed, split);
+  assert.equal(crossed.matches.some((spot) => spot.bar === 2), false);
+  const hit = crossed.rejections.find((item) => item.bar === 2 && item.reason === "pickup-across-change");
+  assert.ok(hit);
+  assert.match(hit.detail, /→/);
+
+  const clean = formOf([chord(0, "dominant7")], [chord(0, "minor7")]);
+  assert.ok(auditVariant(clean, split).matches.some((spot) => spot.bar === 2));
+
+  const { COMPILED_TUNES } = await import("../catalog/ireal-tunes.js");
+  const { CUSTOM_LICKS } = await import("./licks/custom-licks.js");
+  const alone = normalizeCompiledTune(COMPILED_TUNES.find((tune) => tune.title === "Alone Too Long"));
+  const lotus = CUSTOM_LICKS.find((entry) => entry.lick.id === "lotus-inspired");
+  const minorHome = lotus.practiceDefinitions(lotus.lick).find((definition) => definition.id === "minor-home");
+  const audit = auditVariant(alone.form, minorHome.variants[0]);
+  assert.equal(audit.matches.some((spot) => spot.bar === 13), false);
+  assert.ok(audit.rejections.some((item) => item.bar === 13 && item.reason === "pickup-across-change"));
+});
+
+test("direct form audits inherit the form meter and the previous bar meter", () => {
+  const four = variant(
+    [{ root: 0, family: "minor", beats: 4, qualities: ["minor7"] }],
+    [note(0, 4)],
+  );
+  const three = variant(
+    [{ root: 0, family: "minor", beats: 3, qualities: ["minor7"] }],
+    [note(0, 3)],
+  );
+  for (const field of ["meter", "timeSignature"]) {
+    const form = {
+      [field]: "3/4",
+      bars: [{ chords: [{ intervalFromTonic: 0, quality: "minor7" }] }],
+    };
+    const over = auditVariant(form, four);
+    assert.equal(over.matches.length, 0, field);
+    assert.equal(over.rejections[0].reason, "insufficient-duration", field);
+    assert.equal(auditVariant(form, three).matches.length, 1, field);
+  }
+
+  const inherited = {
+    bars: [
+      { timeSignature: "3/4", chords: [{ intervalFromTonic: 0, quality: "minor7" }] },
+      { chords: [{ intervalFromTonic: 0, quality: "dominant7" }] },
+    ],
+  };
+  const fourDominant = variant(
+    [{ root: 0, family: "dominant", beats: 4, qualities: ["dominant7"] }],
+    [note(0, 4)],
+  );
+  const threeDominant = variant(
+    [{ root: 0, family: "dominant", beats: 3, qualities: ["dominant7"] }],
+    [note(0, 3)],
+  );
+  assert.equal(auditVariant(inherited, fourDominant).matches.some((spot) => spot.bar === 2), false);
+  assert.ok(auditVariant(inherited, threeDominant).matches.some((spot) => spot.bar === 2));
+  assert.ok(auditVariant(inherited, three).matches.some((spot) => spot.bar === 1));
+});
+
+test("written extensions count as slash-bass chord tones and alien basses do not", async () => {
+  const minor11 = variant(
+    [{ root: 0, family: "minor", beats: 3, qualities: ["minor11"] }],
+    [note(0, 2)],
+  );
+  const { COMPILED_TUNES } = await import("../catalog/ireal-tunes.js");
+  const song = normalizeCompiledTune(COMPILED_TUNES.find((tune) => tune.title === "Everybody's Song But My Own"));
+  const placed = auditVariant(song.form, minor11);
+  assert.ok(placed.matches.some((spot) => spot.bar === 22));
+  assert.ok(placed.matches.some((spot) => spot.bar === 24));
+  assert.equal(placed.rejections.some((item) => (item.bar === 22 || item.bar === 24) && item.reason === "slash-bass"), false);
+
+  const alien = (quality, suffix, slash, family) => auditVariant({
+    bars: [{ chords: [{ intervalFromTonic: 0, quality, suffix, durationBeats: 4, slashIntervalFromTonic: slash }] }],
+  }, variant(
+    [{ root: 0, family, beats: 4, qualities: [quality] }],
+    [note(0, 2)],
+  ));
+  assert.equal(alien("major7", "^7", 2, "major").rejections[0].reason, "slash-bass");
+  assert.equal(alien("minor7", "-7", 11, "minor").rejections[0].reason, "slash-bass");
+  assert.equal(alien("dominant7", "7", 6, "dominant").rejections[0].reason, "slash-bass");
+  assert.equal(alien("minor11", "-11", 5, "minor").matches.length, 1);
+  assert.equal(alien("dominant9", "9", 2, "dominant").matches.length, 1);
+  assert.equal(alien("dominant7b9", "7b9", 1, "dominant").matches.length, 1);
+  assert.equal(alien("dominant7s11", "7#11", 6, "dominant").matches.length, 1);
+});
+
+test("an unreadable bar keeps the source bar number of later placements", () => {
+  const form = {
+    bars: [
+      { chords: [{ intervalFromTonic: 0, quality: "major7" }, { intervalFromTonic: 7, quality: "dominant7" }] },
+      { chords: [chord(0, "minor7")] },
+    ],
+  };
+  const audit = auditVariant(form, minorPhrase);
+  assert.deepEqual(audit.matches.map((spot) => [spot.bar, spot.landingBar, spot.releaseBar]), [[2, 2, 2]]);
+
+  const rejected = auditVariant(form, variant(
+    [{ root: 0, family: "dominant", beats: 4, qualities: ["dominant7"] }],
+    [note(0, 2)],
+  ));
+  assert.equal(rejected.matches.length, 0);
+  assert.ok(rejected.rejections.some((item) => item.bar === 2 && item.reason === "quality-clash"));
+  assert.equal(rejected.rejections.some((item) => item.bar === 1), false);
+});
+
+test("family matching ignores omitted qualities and still places on the rest of the tune", async () => {
+  assert.equal(chordFamily(undefined), null);
+  assert.equal(chordFamily(""), null);
+  assert.equal(chordFamily("minor7"), "minor");
+
+  const probe = variant([{ root: 0, family: "minor", beats: 4 }], [note(0, 2)]);
+  const mixed = {
+    bars: [
+      { chords: [{ intervalFromTonic: 0, suffix: "^7#5", durationBeats: 4 }] },
+      { chords: [{ intervalFromTonic: 0, quality: "minor7", durationBeats: 4 }] },
+    ],
+  };
+  assert.deepEqual(matchApplication(mixed, probe).map((spot) => spot.bar), [2]);
+
+  const { COMPILED_TUNES } = await import("../catalog/ireal-tunes.js");
+  const blues = COMPILED_TUNES.find((tune) => tune.title === "502 Blues");
+  const bluesSpots = matchApplication({ bars: tuneFormBars(blues) }, probe);
+  assert.ok(bluesSpots.length > 0);
+  for (const tune of COMPILED_TUNES) {
+    const spots = matchApplication({ bars: tuneFormBars(tune) }, probe);
+    assert.ok(Array.isArray(spots), tune.title);
+  }
+});
+
+test("coverage JSON streaming matches formatted JSON for an injected writer and a file", async () => {
+  const { runCoverage } = await import("../tools/catalog-coverage.mjs");
+  const sample = path.join(root, "tools/fixtures/compiled-tunes-sample.js");
+  const chunks = [];
+  const injected = await runCoverage(["--catalog", sample, "--json", "--examples", "1"], {
+    stdout: (text) => chunks.push(String(text)),
+    stderr: () => {},
+  });
+  assert.equal(injected.exitCode, 0);
+  assert.equal(chunks.length, 1);
+  assert.equal(chunks[0], JSON.stringify(injected.report, null, 2));
+
+  const out = path.join(tmpdir(), `duojazz-coverage-${process.pid}.json`);
+  try {
+    const written = await runCoverage(["--catalog", sample, "--out", out, "--examples", "1"], {
+      stdout: () => {},
+      stderr: () => {},
+    });
+    assert.equal(written.exitCode, 0);
+    assert.equal(await readFile(out, "utf8"), `${JSON.stringify(written.report, null, 2)}\n`);
+  } finally {
+    await rm(out, { force: true });
+  }
 });

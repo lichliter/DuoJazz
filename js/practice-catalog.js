@@ -5,6 +5,7 @@ const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
 export function chordFamily(quality) {
+  if (typeof quality !== "string" || !quality) return null;
   if (quality === "halfdim7" || quality === "minor7b5") return "halfdim";
   if (quality.startsWith("diminished")) return "dim";
   if (quality.startsWith("major")) return "major";

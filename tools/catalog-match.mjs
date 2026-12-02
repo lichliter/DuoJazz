@@ -57,12 +57,12 @@ const SUPPORTED = new Set(SUPPORTED_QUALITIES);
 
 export const COVERAGE_RULES = Object.freeze({
   beatsPerBar: BEATS_PER_BAR,
-  anticipatoryPickup: "A pickup that starts and ends inside one chord, and finishes at the entrance, is kept. A pickup that crosses a chord change, or a note held from a different chord into the entrance, is rejected.",
+  anticipatoryPickup: "A pickup that starts and ends inside one chord, and finishes at the entrance, is kept. A chord change anywhere from the first sounding pickup note through its last note, including between two pickup notes, is rejected. A note held from a different chord into the entrance is rejected.",
   altered: "An explicitly altered or unsupported quality matches only when that variant's qualities allowlist names it. Plain family matching accepts the unaltered family only.",
   heldNotes: "A sounding note that continues into a chord the pattern does not accept is a held-note clash. The window through the last note, including rests inside it, must fit the stated pattern.",
   meter: "Each bar keeps its own quarter-note length, including 3/4 and other meters. A lick matches there when its sounding beats fit that bar and any following bars that are actually adjacent. One odd bar does not drop the rest of the tune. 4/4 and cut time (2/2) are both four quarters.",
   navigation: "A placement cannot cross from one numbered ending into another, out of an ending after its repeat, through D.C./D.S./Fine, past a final bar, or into a coda from the bar before it. The repeat body is not spliced onto a later ending.",
-  suffix: "The written suffix must be the canonical spelling of the stored quality. Unlisted suffixes such as ^7#11, 13, or 69 are not folded into a broad quality. A slash bass that is not a chord tone of that quality is not a plain inversion.",
+  suffix: "The written suffix must be the canonical spelling of the stored quality. Unlisted suffixes such as ^7#11, 13, or 69 are not folded into a broad quality. A slash bass that is not a chord tone or a written extension of that quality is not a plain inversion.",
   alternates: "chord.alt is an alternate change and is not scanned.",
   durations: "Several chords in one bar must each carry a duration. A single chord with no duration fills the tune meter, then a bar meter, and otherwise a 4-beat bar, which is the live chart convention. A bar meter replaces the tune meter for that bar and the bars after it. Missing splits are not invented.",
   repeats: "The linear bar list is scanned once. Repeats, D.S., and codas are not expanded.",
@@ -185,12 +185,52 @@ function suffixDecision(chord) {
   return { ok: false, reason: "suffix-clash", detail: suffix || "(empty)" };
 }
 
-function bassIsChordTone(quality, bass) {
-  try {
-    return chordToneIntervals(quality).some((interval) => pc(interval) === bass);
-  } catch {
-    return false;
+/** Tensions named by a quality id or written suffix, beyond the 4-note horn arpeggio. */
+function extensionIntervals(symbol) {
+  const extra = new Set();
+  if (typeof symbol !== "string" || !symbol) return extra;
+  if (symbol.includes("alt")) {
+    extra.add(1);
+    extra.add(3);
+    extra.add(6);
+    extra.add(8);
+    return extra;
   }
+  if (symbol.includes("b9")) extra.add(1);
+  else if (symbol.includes("#9") || symbol.includes("s9")) extra.add(3);
+  else if (symbol.includes("9")) extra.add(2);
+
+  if (symbol.includes("#11") || symbol.includes("s11")) extra.add(6);
+  else if (symbol.includes("11")) {
+    extra.add(2);
+    extra.add(5);
+  }
+
+  if (symbol.includes("b13")) extra.add(8);
+  else if (symbol.includes("13")) {
+    extra.add(2);
+    extra.add(9);
+    if (symbol.includes("minor") || symbol.startsWith("-")) extra.add(5);
+  }
+
+  if (symbol.includes("sus")) extra.add(5);
+  if (symbol.includes("b6")) extra.add(8);
+  else if (symbol.includes("6") && !symbol.includes("13")) extra.add(9);
+  return extra;
+}
+
+function bassIsChordTone(quality, bass, suffix) {
+  const tones = new Set();
+  if (typeof quality === "string" && quality) {
+    try {
+      for (const interval of chordToneIntervals(quality)) tones.add(pc(interval));
+    } catch {
+      // Horn exercises do not define this quality. Written extensions may still apply.
+    }
+  }
+  for (const interval of extensionIntervals(quality)) tones.add(interval);
+  for (const interval of extensionIntervals(suffix)) tones.add(interval);
+  return tones.has(pc(bass));
 }
 
 function writtenDecision(expected, actual, anchor) {
@@ -201,7 +241,7 @@ function writtenDecision(expected, actual, anchor) {
   if (!decision.ok) return decision;
   if (actual.slashIntervalFromTonic == null || !Number.isFinite(actual.intervalFromTonic)) return { ok: true };
   const bass = pc(actual.slashIntervalFromTonic - actual.intervalFromTonic);
-  if (bassIsChordTone(actual.quality, bass)) return { ok: true };
+  if (bassIsChordTone(actual.quality, bass, actual.suffix)) return { ok: true };
   return { ok: false, reason: "slash-bass", detail: `bass ${bass} under ${actual.quality}` };
 }
 
@@ -307,6 +347,7 @@ export function buildChart(barRecords) {
     const reason = next ? boundaryReason(record, next) : null;
     if (reason) blocks.push({ beat: end, reason });
     bars.push({
+      number: index + 1,
       start,
       end,
       beats: record.beats,
@@ -332,6 +373,11 @@ export function buildChart(barRecords) {
   return { bars, blocks, events, beats: cursor };
 }
 
+function sourceBarNumber(bar, fallback) {
+  const value = bar?.number ?? bar?.barNumber;
+  return Number.isFinite(value) ? value : fallback;
+}
+
 export function locateInChart(chart, beat) {
   const bars = chart?.bars ?? [];
   if (!bars.length) return { bar: 1, beat: 1, beatOffset: 0 };
@@ -340,29 +386,49 @@ export function locateInChart(chart, beat) {
     const barIndex = Math.floor((beat - bars[0].start) / length);
     const start = bars[0].start + barIndex * length;
     const beatOffset = roundBeat(beat - start);
-    return { bar: barIndex + 1, beat: roundBeat(beatOffset + 1), beatOffset };
+    return { bar: sourceBarNumber(bars[0], 1) + barIndex, beat: roundBeat(beatOffset + 1), beatOffset };
   }
   for (let index = 0; index < bars.length; index += 1) {
     const bar = bars[index];
     if (beat < bar.end - EPS) {
       const beatOffset = roundBeat(beat - bar.start);
-      return { bar: index + 1, beat: roundBeat(beatOffset + 1), beatOffset };
+      return { bar: sourceBarNumber(bar, index + 1), beat: roundBeat(beatOffset + 1), beatOffset };
     }
   }
   const last = bars.at(-1);
   const extra = roundBeat(beat - last.end);
+  const lastNumber = sourceBarNumber(last, bars.length);
   if (extra <= EPS) {
     const beatOffset = roundBeat(beat - last.start);
-    return { bar: bars.length, beat: roundBeat(beatOffset + 1), beatOffset };
+    return { bar: lastNumber, beat: roundBeat(beatOffset + 1), beatOffset };
   }
-  return { bar: bars.length + 1, beat: roundBeat(extra + 1), beatOffset: extra };
+  return { bar: lastNumber + 1, beat: roundBeat(extra + 1), beatOffset: extra };
+}
+
+/** Same meter inheritance as a compiled tune: form meter, then each bar's own meter. */
+function compileBarRecords(source, meterValue = null) {
+  const tuneMeter = readMeter(meterValue ?? null);
+  const tuneQuarters = meterQuarterBeats(tuneMeter);
+  let inherited = tuneQuarters;
+  let inheritedMeter = tuneQuarters != null ? tuneMeter.text : null;
+  const records = [];
+  for (const bar of source ?? []) {
+    const record = readBarRecord(bar, inherited, inheritedMeter);
+    if (record.ok && record.meter) {
+      const quarters = meterQuarterBeats(readMeter(record.meter));
+      if (quarters != null) {
+        inherited = quarters;
+        inheritedMeter = record.meter;
+      }
+    }
+    records.push(record);
+  }
+  return records;
 }
 
 function chartFromPracticeForm(form) {
   if (form?.chart?.events) return form.chart;
-  const source = form?.bars ?? [];
-  const records = source.map((bar) => readBarRecord(bar, null));
-  return buildChart(records);
+  return buildChart(compileBarRecords(form?.bars ?? [], form?.meter ?? form?.timeSignature ?? null));
 }
 
 function boundaryInside(chart, start, end) {
@@ -378,22 +444,7 @@ export function normalizeCompiledTune(tune) {
   if (!tune || typeof tune !== "object") return skip(tune, "unreadable", "tune is not an object");
   const source = tuneBarSource(tune);
   if (!source.length) return skip(tune, "empty-chart", "no bars");
-  const tuneMeter = readMeter(tune.meter ?? tune.timeSignature ?? null);
-  const tuneQuarters = meterQuarterBeats(tuneMeter);
-  let inherited = tuneQuarters;
-  let inheritedMeter = tuneQuarters != null ? tuneMeter.text : null;
-  const records = [];
-  for (const bar of source) {
-    const record = readBarRecord(bar, inherited, inheritedMeter);
-    if (record.ok && record.meter) {
-      const quarters = meterQuarterBeats(readMeter(record.meter));
-      if (quarters != null) {
-        inherited = quarters;
-        inheritedMeter = record.meter;
-      }
-    }
-    records.push(record);
-  }
+  const records = compileBarRecords(source, tune.meter ?? tune.timeSignature ?? null);
   const timed = records.filter((record) => record.ok);
   if (!timed.length) {
     const reason = records.some((record) => record.reason === "missing-duration") ? "missing-duration" : "unreadable";
@@ -552,20 +603,29 @@ function rejectionAt(chart, reason, event, anchorBeat, detail, extra = {}) {
   };
 }
 
-function inspectPickup(timeline, entranceBeat, span, expected, anchor) {
-  const preEnd = Math.min(span.end, 0);
-  if (preEnd <= span.start + EPS) return null;
-  const chords = distinctChords(chordsTouching(timeline, entranceBeat + span.start, entranceBeat + preEnd));
+/** One window from the first sounding pickup note through the last, so a change between notes counts. */
+function inspectPickups(timeline, entranceBeat, spans, expected, anchor) {
+  const pickups = spans.filter((span) => span.start < -EPS);
+  if (!pickups.length) return null;
+  const start = Math.min(...pickups.map((span) => span.start));
+  const lastEnd = Math.max(...pickups.map((span) => span.end));
+  const preEnd = Math.min(lastEnd, 0);
+  if (!(preEnd > start + EPS)) return null;
+  const chords = distinctChords(chordsTouching(timeline, entranceBeat + start, entranceBeat + preEnd));
   if (chords.length > 1) {
-    return { reason: "pickup-across-change", at: span.start, detail: chords.map((chord) => chord.quality || "missing").join(" → ") };
+    return {
+      reason: "pickup-across-change",
+      at: start,
+      detail: chords.map((chord) => chord.quality || "missing").join(" → "),
+    };
   }
-  if (span.end > EPS && chords.length === 1) {
+  if (pickups.some((span) => span.end > EPS) && chords.length === 1) {
     const actual = chords[0];
     const decision = writtenDecision(expected, actual, anchor);
     if (!decision.ok) {
       return {
         reason: "pickup-held-across-change",
-        at: span.start,
+        at: start,
         detail: `${actual.quality || "missing"} into the entrance`,
       };
     }
@@ -605,10 +665,7 @@ export function auditVariant(form, variant) {
       rejections.push(rejectionAt(chart, crossed.reason, event, 0, crossed.reason));
       continue;
     }
-    const pickupHit = spans
-      .filter((span) => span.start < -EPS)
-      .map((span) => inspectPickup(timeline, event.beat, span, first, anchor))
-      .find(Boolean);
+    const pickupHit = inspectPickups(timeline, event.beat, spans, first, anchor);
     if (pickupHit) {
       rejections.push(rejectionAt(chart, pickupHit.reason, event, Math.max(pickupHit.at, 0), pickupHit.detail));
       continue;

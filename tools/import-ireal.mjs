@@ -28,16 +28,20 @@
  * a chord shorter than one beat, and a bar made only of empty cells is not
  * stored. A quality typed between asterisks is kept as that written suffix.
  * Declared keys are the playlist's key field: Tune Up
- * is filed in Bb while the changes open on Em7. G#- is stored as the app's
- * Ab pitch class, with tonic letter G so the home-key chart still reads G♯.
- * Roots in the public protocol use one accidental; double-flat roots are not
- * in this playlist. The live practice-tune list is not modified.
+ * is filed in Bb while the changes open on Em7. A source spelling that
+ * disagrees with the app's default name for that pitch class is kept on
+ * the home chart (F# major, G#- minor, C#, Cb, D#-, A#-, Db-, Gb-, and the
+ * other single-accidental enharmonic spellings). G#- is still stored as the
+ * Ab pitch class, with tonic letter G. Roots in the public protocol use one
+ * accidental; double-flat roots are not in this playlist. The live
+ * practice-tune list is not modified.
  */
 
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { displayKey, getKey } from "../js/music.js";
 import { qualityForIrealSuffix } from "./ireal-suffixes.mjs";
 
 const FORUM_THREAD = "https://forums.irealpro.com/threads/jazz-1460-standards.12753/";
@@ -50,20 +54,26 @@ const NOTE_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const LETTER_INDEX = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
 const KEY_IDS = {
   C: "C",
+  "B#": "C",
   "C#": "C#",
   Db: "Db",
   D: "D",
+  "D#": "Eb",
   Eb: "Eb",
   E: "E",
+  Fb: "E",
   F: "F",
+  "E#": "F",
   "F#": "F#",
   Gb: "Gb",
   G: "G",
   "G#": "Ab",
   Ab: "Ab",
   A: "A",
+  "A#": "Bb",
   Bb: "Bb",
   B: "B",
+  Cb: "B",
 };
 
 const QUARTER_BEATS = {
@@ -150,6 +160,13 @@ function parseSpelled(note) {
   };
 }
 
+function printedKey(name, minor) {
+  const note = name.replaceAll("#", "♯").replaceAll("b", "♭");
+  return minor
+    ? { keyLabel: `${note}m`, keyName: `${note} minor` }
+    : { keyLabel: note, keyName: `${note} major` };
+}
+
 export function keyInfo(raw) {
   const text = String(raw ?? "C");
   const minor = text.endsWith("-");
@@ -168,15 +185,18 @@ export function keyInfo(raw) {
       problem: `unknown key ${text}`,
     };
   }
-  const sharpMinor = name === "G#" && minor;
+  const quality = minor ? "minor" : "major";
+  const printed = printedKey(name, minor);
+  const named = displayKey(getKey(id), "concert", quality);
+  const override = printed.keyLabel !== named.shortName || printed.keyName !== named.name;
   return {
     id,
-    quality: minor ? "minor" : "major",
+    quality,
     tonicPc: spelled.pc,
     tonicLetter: spelled.letter,
     tonicIndex: spelled.index,
-    keyLabel: sharpMinor ? "G♯m" : null,
-    keyName: sharpMinor ? "G♯ minor" : null,
+    keyLabel: override ? printed.keyLabel : null,
+    keyName: override ? printed.keyName : null,
     problem: null,
   };
 }
@@ -947,8 +967,10 @@ function corpusBanner({ playlist, source }) {
     " * - A quality typed between asterisks is stored as that suffix. A suffix",
     " *   outside the shared table does not receive a practice quality.",
     " * - The key field is the playlist's declared key. Some charts (Tune Up, filed",
-    " *   in Bb) do not open on that tonic.",
-    " * - G#- is the app's Ab pitch class. Home concert pitch keeps the letter G.",
+    " *   in Bb) do not open on that tonic. Home concert pitch keeps a source",
+    " *   spelling that disagrees with the default name (F# major stays F♯,",
+    " *   G#- stays G♯ minor, and the same for C#, Cb, D#-, A#-, Db-, and Gb-).",
+    " * - G#- is the app's Ab pitch class, with tonic letter G.",
     " * - The live practice list, localStorage, and grading are unchanged.",
     " */",
   );
