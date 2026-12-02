@@ -219,16 +219,47 @@ function extensionIntervals(symbol) {
   return extra;
 }
 
+/** Quality-specific chord tones aligned with DuoJazz's backing voicings (`js/music.js`). */
+const SLASH_BASE_INTERVALS = {
+  minor7: [0, 3, 7, 10],
+  dominant7: [0, 4, 7, 10],
+  major7: [0, 4, 7, 11],
+  minor7b5: [0, 3, 6, 10],
+  minor6: [0, 3, 7, 9],
+  halfdim7: [0, 3, 6, 10],
+  dominant7b9: [0, 4, 7, 10, 1],
+  minor: [0, 3, 7],
+  minorb6: [0, 3, 7, 8],
+  major6: [0, 4, 7, 9],
+  major: [0, 4, 7],
+  dominant7b13: [0, 4, 8, 10],
+  dominant7s11: [0, 4, 6, 10],
+  dominant7s5: [0, 4, 8, 10],
+  dominant7s9: [0, 4, 7, 10, 3],
+  dominant7alt: [0, 4, 6, 8, 10, 1, 3],
+  diminished7: [0, 3, 6, 9],
+  dominant9: [0, 4, 7, 10, 2],
+  dominant7sus: [0, 5, 7, 10],
+  minormaj7: [0, 3, 7, 11],
+  minor11: [0, 3, 7, 10, 2, 5],
+  major7b5: [0, 4, 6, 11],
+};
+
 function bassIsChordTone(quality, bass, suffix) {
   const tones = new Set();
   if (typeof quality === "string" && quality) {
-    try {
-      for (const interval of chordToneIntervals(quality)) tones.add(pc(interval));
-    } catch {
-      // Horn exercises do not define this quality. Written extensions may still apply.
+    const specific = SLASH_BASE_INTERVALS[quality];
+    if (specific) {
+      for (const interval of specific) tones.add(pc(interval));
+    } else {
+      try {
+        for (const interval of chordToneIntervals(quality)) tones.add(pc(interval));
+      } catch {
+        // Horn exercises do not define this quality. Written extensions may still apply.
+      }
+      for (const interval of extensionIntervals(quality)) tones.add(interval);
     }
   }
-  for (const interval of extensionIntervals(quality)) tones.add(interval);
   for (const interval of extensionIntervals(suffix)) tones.add(interval);
   return tones.has(pc(bass));
 }
@@ -252,12 +283,13 @@ function readBarRecord(bar, inheritedBeats, inheritedMeter = null) {
   const meterBeats = meterQuarterBeats(meter);
   const declared = read.beatsPerBar ?? (meterBeats != null ? meterBeats : inheritedBeats);
   const usedInherited = read.beatsPerBar == null && meterBeats == null && inheritedBeats != null;
-  if (!read.chords.length) return { ok: false, reason: "empty-bar", declared };
+  const declaredMeter = meter?.text ?? null;
+  if (!read.chords.length) return { ok: false, reason: "empty-bar", declared, meter: declaredMeter };
   const chords = [];
   let unspecified = 0;
   for (const chord of read.chords) {
     const duration = chordDuration(chord);
-    if (!duration.ok) return { ok: false, reason: "missing-duration", declared };
+    if (!duration.ok) return { ok: false, reason: "missing-duration", declared, meter: declaredMeter };
     if (duration.beats == null) unspecified += 1;
     const root = chordRoot(chord);
     chords.push({
@@ -275,10 +307,10 @@ function readBarRecord(bar, inheritedBeats, inheritedMeter = null) {
     if (chords.length === 1 && fill > EPS) {
       chords[0].durationBeats = fill;
       if (!meter?.text && usedInherited) stampedMeter = inheritedMeter;
-    } else return { ok: false, reason: "missing-duration", declared };
+    } else return { ok: false, reason: "missing-duration", declared, meter: declaredMeter };
   }
   const total = chords.reduce((sum, chord) => sum + chord.durationBeats, 0);
-  if (!(total > EPS)) return { ok: false, reason: "empty-bar", declared };
+  if (!(total > EPS)) return { ok: false, reason: "empty-bar", declared, meter: declaredMeter };
   return {
     ok: true,
     beats: total,
@@ -330,6 +362,7 @@ function boundaryReason(left, right) {
 export function buildChart(barRecords) {
   const regions = assignEndingRegions(barRecords);
   const bars = [];
+  const barSpans = [];
   const blocks = [];
   let cursor = 0;
   regions.forEach((record, index) => {
@@ -338,6 +371,7 @@ export function buildChart(barRecords) {
       const gap = record.declared ?? BEATS_PER_BAR;
       const reason = record.reason === "missing-duration" ? "missing-duration" : "unreadable";
       blocks.push({ beat: cursor, reason });
+      barSpans.push({ number: index + 1, start: cursor, end: cursor + gap, beats: gap });
       cursor += gap;
       blocks.push({ beat: cursor, reason });
       return;
@@ -346,6 +380,7 @@ export function buildChart(barRecords) {
     const end = start + record.beats;
     const reason = next ? boundaryReason(record, next) : null;
     if (reason) blocks.push({ beat: end, reason });
+    barSpans.push({ number: index + 1, start, end, beats: record.beats });
     bars.push({
       number: index + 1,
       start,
@@ -370,7 +405,7 @@ export function buildChart(barRecords) {
       return event;
     });
   });
-  return { bars, blocks, events, beats: cursor };
+  return { bars, barSpans, blocks, events, beats: cursor };
 }
 
 function sourceBarNumber(bar, fallback) {
@@ -379,7 +414,7 @@ function sourceBarNumber(bar, fallback) {
 }
 
 export function locateInChart(chart, beat) {
-  const bars = chart?.bars ?? [];
+  const bars = chart?.barSpans?.length ? chart.barSpans : (chart?.bars ?? []);
   if (!bars.length) return { bar: 1, beat: 1, beatOffset: 0 };
   if (beat < bars[0].start - EPS) {
     const length = bars[0].beats || BEATS_PER_BAR;
@@ -414,7 +449,7 @@ function compileBarRecords(source, meterValue = null) {
   const records = [];
   for (const bar of source ?? []) {
     const record = readBarRecord(bar, inherited, inheritedMeter);
-    if (record.ok && record.meter) {
+    if (record.meter) {
       const quarters = meterQuarterBeats(readMeter(record.meter));
       if (quarters != null) {
         inherited = quarters;
@@ -604,9 +639,10 @@ function rejectionAt(chart, reason, event, anchorBeat, detail, extra = {}) {
 }
 
 /** One window from the first sounding pickup note through the last, so a change between notes counts. */
-function inspectPickups(timeline, entranceBeat, spans, expected, anchor) {
+function inspectPickups(timeline, entranceEvent, spans) {
   const pickups = spans.filter((span) => span.start < -EPS);
   if (!pickups.length) return null;
+  const entranceBeat = entranceEvent.beat;
   const start = Math.min(...pickups.map((span) => span.start));
   const lastEnd = Math.max(...pickups.map((span) => span.end));
   const preEnd = Math.min(lastEnd, 0);
@@ -621,12 +657,11 @@ function inspectPickups(timeline, entranceBeat, spans, expected, anchor) {
   }
   if (pickups.some((span) => span.end > EPS) && chords.length === 1) {
     const actual = chords[0];
-    const decision = writtenDecision(expected, actual, anchor);
-    if (!decision.ok) {
+    if (!sameHeldChord(actual, entranceEvent)) {
       return {
         reason: "pickup-held-across-change",
         at: start,
-        detail: `${actual.quality || "missing"} into the entrance`,
+        detail: `${actual.quality || "missing"} → ${entranceEvent.quality || "missing"}`,
       };
     }
   }
@@ -665,7 +700,7 @@ export function auditVariant(form, variant) {
       rejections.push(rejectionAt(chart, crossed.reason, event, 0, crossed.reason));
       continue;
     }
-    const pickupHit = inspectPickups(timeline, event.beat, spans, first, anchor);
+    const pickupHit = inspectPickups(timeline, event, spans);
     if (pickupHit) {
       rejections.push(rejectionAt(chart, pickupHit.reason, event, Math.max(pickupHit.at, 0), pickupHit.detail));
       continue;

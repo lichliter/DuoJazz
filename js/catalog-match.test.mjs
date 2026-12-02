@@ -964,3 +964,110 @@ test("coverage JSON streaming matches formatted JSON for an injected writer and 
     await rm(out, { force: true });
   }
 });
+
+test("a held pickup across a written chord change is rejected even when both qualities are allowed", () => {
+  const heldAcross = variant(
+    [{ root: 0, family: "minor", beats: 4, qualities: ["minor6", "minor7"] }],
+    [note(0, 0.5), note(2, 1), note(3, 1)],
+    { pickupBeats: 1 },
+  );
+  const changed = formOf([chord(0, "minor6")], [chord(0, "minor7")]);
+  const audit = auditVariant(changed, heldAcross);
+  assert.equal(audit.matches.some((spot) => spot.bar === 2), false);
+  assert.ok(audit.rejections.some((item) => item.bar === 2 && item.reason === "pickup-held-across-change"));
+
+  const multiSlot = variant(
+    [
+      { root: 0, family: "minor", beats: 4, qualities: ["minor6", "minor7"] },
+      { root: 5, family: "dominant", beats: 4, qualities: ["dominant7"] },
+    ],
+    [note(0, 0.5), note(2, 1), note(3, 4.5)],
+    { pickupBeats: 1 },
+  );
+  const heldSame = formOf([chord(0, "minor7")], [chord(0, "minor7")], [chord(5, "dominant7")]);
+  assert.ok(auditVariant(heldSame, multiSlot).matches.some((spot) => spot.bar === 2));
+});
+
+test("an unreadable bar preserves its span so release coordinates never go negative", () => {
+  const form = {
+    bars: [
+      { chords: [chord(0, "minor7")] },
+      { chords: [] },
+      { chords: [chord(0, "minor7")] },
+    ],
+  };
+  const fourBeat = variant(
+    [{ root: 0, family: "minor", beats: 4, qualities: ["minor7"] }],
+    [note(0, 4)],
+  );
+  const audit = auditVariant(form, fourBeat);
+  assert.equal(audit.matches.length, 2);
+  assert.deepEqual(
+    { bar: audit.matches[0].bar, releaseBar: audit.matches[0].releaseBar, releaseBeat: audit.matches[0].releaseBeat },
+    { bar: 1, releaseBar: 2, releaseBeat: 1 },
+  );
+  assert.deepEqual(
+    { bar: audit.matches[1].bar, releaseBar: audit.matches[1].releaseBar, releaseBeat: audit.matches[1].releaseBeat },
+    { bar: 3, releaseBar: 3, releaseBeat: 5 },
+  );
+});
+
+test("a meter change on an unreadable bar still carries forward to later bars", () => {
+  const form = {
+    meter: "4/4",
+    bars: [
+      { chords: [chord(0, "major7")] },
+      { timeSignature: "3/4", chords: [{ intervalFromTonic: 0, quality: "major7" }, { intervalFromTonic: 7, quality: "dominant7" }] },
+      { chords: [{ intervalFromTonic: 0, quality: "minor7" }] },
+    ],
+  };
+  const fourBeat = variant(
+    [{ root: 0, family: "minor", beats: 4, qualities: ["minor7"] }],
+    [note(0, 4)],
+  );
+  const threeBeat = variant(
+    [{ root: 0, family: "minor", beats: 3, qualities: ["minor7"] }],
+    [note(0, 3)],
+  );
+  const directOver = auditVariant(form, fourBeat);
+  assert.equal(directOver.matches.length, 0);
+  assert.ok(directOver.rejections.some((item) => item.bar === 3 && item.reason === "insufficient-duration"));
+  assert.deepEqual(auditVariant(form, threeBeat).matches.map((spot) => spot.bar), [3]);
+
+  const normalized = normalizeCompiledTune({
+    id: "meter-carry",
+    title: "Meter carry",
+    meter: "4/4",
+    sections: [{ label: "A", bars: form.bars }],
+  });
+  assert.equal(normalized.ok, true);
+  assert.equal(auditVariant(normalized.form, fourBeat).matches.length, 0);
+  assert.deepEqual(auditVariant(normalized.form, threeBeat).matches.map((spot) => spot.bar), [3]);
+});
+
+test("slash-bass membership uses quality-specific tones and rejects natural 5th under 7alt", () => {
+  const altVariant = variant(
+    [{ root: 0, family: "dominant", beats: 4, qualities: ["dominant7alt"] }],
+    [note(0, 2)],
+  );
+  const natFifth = auditVariant({
+    bars: [{ chords: [{ intervalFromTonic: 0, quality: "dominant7alt", suffix: "7alt", durationBeats: 4, slashIntervalFromTonic: 7 }] }],
+  }, altVariant);
+  assert.equal(natFifth.matches.length, 0);
+  assert.equal(natFifth.rejections[0].reason, "slash-bass");
+
+  const altFifth = auditVariant({
+    bars: [{ chords: [{ intervalFromTonic: 0, quality: "dominant7alt", suffix: "7alt", durationBeats: 4, slashIntervalFromTonic: 6 }] }],
+  }, altVariant);
+  assert.equal(altFifth.matches.length, 1);
+
+  const b13Variant = variant(
+    [{ root: 0, family: "dominant", beats: 4, qualities: ["dominant7b13"] }],
+    [note(0, 2)],
+  );
+  const b13NatFifth = auditVariant({
+    bars: [{ chords: [{ intervalFromTonic: 0, quality: "dominant7b13", suffix: "7b13", durationBeats: 4, slashIntervalFromTonic: 7 }] }],
+  }, b13Variant);
+  assert.equal(b13NatFifth.matches.length, 0);
+  assert.equal(b13NatFifth.rejections[0].reason, "slash-bass");
+});
