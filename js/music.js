@@ -1088,6 +1088,32 @@ function slashBassName(concertTonic, spec, displayMode, shownKey) {
   return `/${spellChordRoot(shownPc(concertPc, displayMode), shownKey, shownKey.usesFlats)}`;
 }
 
+function nameFromLetterInterval(shownPc, tonicLetter, letterInterval) {
+  const base = LETTERS.indexOf(tonicLetter);
+  if (base < 0 || !Number.isInteger(letterInterval)) return null;
+  const letter = LETTERS[((base + letterInterval) % 7 + 7) % 7];
+  let delta = (wrapPc(shownPc) - NATURAL_PC[letter] + 12) % 12;
+  if (delta >= 10) delta -= 12;
+  else if (delta > 2) return null;
+  return `${letter}${ACCIDENTAL_GLYPH[delta] ?? ""}`;
+}
+
+/**
+ * Spell one chart degree. `spec.letter` is the written letter counted from
+ * `spec.tonicLetter` (0 = tonic letter), so Cb stays Cb and still transposes.
+ * Without a letter, spelling matches chordSymbolName's root.
+ */
+export function spellChartDegree(concertTonic, intervalFromTonic, displayMode, keyQuality = "minor", spec = null) {
+  const shown = shownPc(chordRootPc(concertTonic.pc, intervalFromTonic), displayMode);
+  const shownKey = displayKey(concertTonic, displayMode, keyQuality);
+  const flats = chordSymbolFlats(concertTonic, displayMode, spec ?? {}, keyQuality);
+  if (spec?.tonicLetter != null && spec.letter != null) {
+    const named = nameFromLetterInterval(shown, spec.tonicLetter, spec.letter);
+    if (named) return named;
+  }
+  return spellChordRoot(shown, shownKey, flats);
+}
+
 export function chordSymbolName(concertTonic, intervalFromTonic, quality, displayMode, keyQuality = "minor", slashIntervalFromTonic = null, forceFlats = null, spellFrom = null) {
   const concertRoot = chordRootPc(concertTonic.pc, intervalFromTonic);
   const shown = shownPc(concertRoot, displayMode);

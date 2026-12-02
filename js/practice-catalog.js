@@ -32,7 +32,7 @@ export function formTimeline(form) {
 export function variantSoundEnd(variant) {
   const cached = soundEndCache.get(variant);
   if (cached !== undefined) return cached;
-  let beat = -variant.pickupBeats;
+  let beat = -(variant.pickupBeats ?? 0);
   let end = 0;
   for (const element of variant.elements) {
     if (element.type === "note") end = beat + element.beats;
@@ -57,7 +57,9 @@ export function matchesAt(timeline, variant, start, anchor, needed = variantSoun
         ? expected.qualities.includes(actual.quality)
         : chordFamily(actual.quality) === expected.family;
       if (!qualityOk || pc(actual.intervalFromTonic) !== pc(anchor + expected.root)) return false;
-      cursor = Math.min(end, actual.end - start);
+      const next = Math.min(end, actual.end - start);
+      if (!(next > cursor + 1e-6)) return false;
+      cursor = next;
     }
     position += expected.beats;
     if (position >= needed - 1e-6) return true;
@@ -80,13 +82,14 @@ export function matchApplication(form, variant) {
         ? firstChord.qualities.includes(previous.quality) && firstChord.qualities.includes(event.quality)
         : chordFamily(previous.quality) === chordFamily(event.quality));
     if (variant.pattern.length === 1 && sameAsPrevious) continue;
-    if (event.beat - variant.pickupBeats < lastEnd - 1e-6) continue;
+    const pickupBeats = variant.pickupBeats ?? 0;
+    if (event.beat - pickupBeats < lastEnd - 1e-6) continue;
     const anchor = event.intervalFromTonic - variant.pattern[0].root;
     if (!matchesAt(timeline, variant, event.beat, anchor, needed, index)) continue;
     spots.push({
       bar: Math.floor(event.beat / 4) + 1, beatOffset: event.beat % 4,
       anchorInterval: anchor, fragment: "full", elements: variant.elements,
-      pickup: variant.pickupBeats > 0, pickupBeats: variant.pickupBeats,
+      pickup: pickupBeats > 0, pickupBeats,
       variantId: variant.id,
     });
     lastEnd = event.beat + needed;

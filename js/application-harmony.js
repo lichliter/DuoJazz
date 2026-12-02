@@ -609,3 +609,15 @@ export function formatSessionApplicationLabel(
   const harmony = describeApplicationHarmony({ definition, variant, lick });
   return harmony.compact ? `${harmony.compact} · ${application.label}` : (application.label ?? "");
 }
+
+/**
+ * Opt-in scan of compiled charts against practice variants.
+ * The matcher stays unloaded until this runs. Lesson labels, chart pairings,
+ * and session pills do not call it, and it does not load the tune corpus.
+ * Pass `harmony: false` to skip labels, or `describeHarmony` to replace the labeler.
+ */
+export async function scanCatalogCoverage(input = {}) {
+  const { matchCatalog } = await import("../tools/catalog-match.mjs");
+  if (input.harmony === false || input.describeHarmony) return matchCatalog(input);
+  return matchCatalog({ ...input, describeHarmony: describeApplicationHarmony });
+}

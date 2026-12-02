@@ -1,0 +1,324 @@
+{
+  "id": "classic-vocabulary",
+  "title": "Classic interval studies and phrased vocabulary",
+  "status": "isolated",
+  "registry": "Not imported by js/registry.js and not shown in the live catalog. CLASSIC_LICKS matches the CUSTOM_LICKS entry shape for a matcher worker.",
+  "provenance": {
+    "kind": "composed-study",
+    "attribution": "Composed DuoJazz studies of public teaching concepts. The first six are interval and chord studies. The last three are original phrases. Not transcriptions of recordings, solos, or method-book exercises.",
+    "listening": "No recording was claimed or verified for these lines."
+  },
+  "theoryReferences": [
+    {
+      "concept": "Diatonic intervals (thirds, fourths, fifths, sixths)",
+      "url": "https://viva.pressbooks.pub/openmusictheory/chapter/intervals/"
+    },
+    {
+      "concept": "Major scale as the source collection",
+      "url": "https://viva.pressbooks.pub/openmusictheory/chapter/major-scales/"
+    },
+    {
+      "concept": "Diatonic scale",
+      "url": "https://en.wikipedia.org/wiki/Diatonic_scale"
+    },
+    {
+      "concept": "C major scale reference",
+      "url": "https://pulse.berklee.edu/scales/c-major-scale.html"
+    },
+    {
+      "concept": "Seventh chords, including the dominant seventh",
+      "url": "https://viva.pressbooks.pub/openmusictheory/chapter/seventh-chords/"
+    },
+    {
+      "concept": "Dominant seventh chord",
+      "url": "https://en.wikipedia.org/wiki/Dominant_seventh_chord"
+    },
+    {
+      "concept": "Mixolydian flat seventh",
+      "url": "https://pulse.berklee.edu/scales/c-mixolydian-scale.html"
+    },
+    {
+      "concept": "Lydian sharp eleventh",
+      "url": "https://en.wikipedia.org/wiki/Lydian_mode"
+    },
+    {
+      "concept": "Lydian scale reference",
+      "url": "https://pulse.berklee.edu/scales/c-lydian-scale.html"
+    },
+    {
+      "concept": "Dorian ninth and eleventh on minor",
+      "url": "https://pulse.berklee.edu/scales/d-dorian-scale.html"
+    },
+    {
+      "concept": "Harmonic minor and its leading tone",
+      "url": "https://en.wikipedia.org/wiki/Harmonic_minor_scale"
+    },
+    {
+      "concept": "Minor scales, including harmonic minor",
+      "url": "https://viva.pressbooks.pub/openmusictheory/chapter/minor-scales/"
+    },
+    {
+      "concept": "A harmonic minor reference",
+      "url": "https://pulse.berklee.edu/scales/a-harmonic-minor-scale.html"
+    },
+    {
+      "concept": "Bebop dominant scale: chromatic passing tone between ♭7 and 1",
+      "url": "https://en.wikipedia.org/wiki/Bebop_scale",
+      "locator": "Section “Bebop dominant scale”"
+    },
+    {
+      "concept": "Guide-tone 3–7 voice leading on ii–V–I",
+      "url": "https://viva.pressbooks.pub/openmusictheory/chapter/jazz-voicings/",
+      "locator": "Section “Two upper voices: the 3–7 voice leading paradigm,” Example 4"
+    },
+    {
+      "concept": "Guide tones defined as the 3rd and 7th; shared by tritone-related dominants",
+      "url": "https://musictheory.pugetsound.edu/mt21c/JazzChordVoicings.html",
+      "locator": "Section 31.7, subsection 31.7.1 Guide Tones"
+    },
+    {
+      "concept": "The 7th resolves down a half step to the next 3rd; tritone substitutes share guide tones",
+      "url": "https://mtosmt.org/issues/mto.19.25.2/mto.19.25.2.smither.html",
+      "locator": "§1.3, quoting Mark Levine, The Jazz Theory Book (Sher Music, 1995), p. 22. Levine’s page was not opened for this draft; the quotation is Smither’s."
+    },
+    {
+      "concept": "♭3 against 3 over a major-third blues chord",
+      "url": "https://viva.pressbooks.pub/openmusictheory/chapter/blues-melodies-and-the-blues-scale/",
+      "locator": "Section “The Blues Scale,” Example 4"
+    },
+    {
+      "concept": "Blue note as a lowered third, including the keyboard semitone between ♭3 and 3",
+      "url": "https://en.wikipedia.org/wiki/Blue_note",
+      "locator": "Section “Origins and meaning,” Peter van der Merwe quotation"
+    }
+  ],
+  "register": {
+    "tromboneFloorMidi": 40,
+    "tromboneFloorName": "E2",
+    "note": "Octave placement uses each instrument's published range. Trombone's floor is E2 (MIDI 40), not the C3 preference used when no instrument range is supplied."
+  },
+  "studies": [
+    {
+      "id": "classic-major-thirds",
+      "kind": "composed-study",
+      "tonalCenter": "C",
+      "keyQuality": "major",
+      "scale": ["C", "D", "E", "F", "G", "A"],
+      "intervalsFromTonic": [0, 4, 2, 5, 4, 7, 5, 9],
+      "diatonicSteps": [0, 2, 1, 3, 2, 4, 3, 5],
+      "durationBeats": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+      "degrees": ["1", "3", "2", "4", "3", "5", "4", "6"],
+      "rhythm": "Eight straight-or-swing eighths filling one bar. No pickup and no trailing rest.",
+      "applications": ["major-home", "major-from-fifth"],
+      "applicationSoundings": [
+        { "id": "major-home", "degrees": ["1", "3", "2", "4", "3", "5", "4", "6"], "line": "1–3, 2–4, 3–5, and 4–6" },
+        { "id": "major-from-fifth", "degrees": ["5", "7", "6", "1", "7", "9", "1", "3"], "line": "5–7, 6–1, 7–9, and 1–3" }
+      ]
+    },
+    {
+      "id": "classic-major-fourths",
+      "kind": "composed-study",
+      "tonalCenter": "C",
+      "keyQuality": "major",
+      "scale": ["C", "F", "D", "G", "E", "A", "G", "C"],
+      "intervalsFromTonic": [0, 5, 2, 7, 4, 9, 7, 12],
+      "diatonicSteps": [0, 3, 1, 4, 2, 5, 4, 7],
+      "durationBeats": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+      "degrees": ["1", "4", "2", "5", "3", "6", "5", "1"],
+      "rhythm": "Eight eighths filling one bar.",
+      "applications": ["major-home", "major-from-fifth"],
+      "applicationSoundings": [
+        { "id": "major-home", "degrees": ["1", "4", "2", "5", "3", "6", "5", "1"], "line": "1–4, 2–5, 3–6, and 5–1" },
+        { "id": "major-from-fifth", "degrees": ["5", "1", "6", "9", "7", "3", "9", "5"], "line": "5–1, 6–9, 7–3, and 9–5" }
+      ]
+    },
+    {
+      "id": "classic-major-fifths",
+      "kind": "composed-study",
+      "tonalCenter": "C",
+      "keyQuality": "major",
+      "intervalsFromTonic": [0, 7, 2, 9, 4, 11, 7, 16],
+      "diatonicSteps": [0, 4, 1, 5, 2, 6, 4, 9],
+      "durationBeats": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+      "degrees": ["1", "5", "2", "6", "3", "7", "5", "3"],
+      "rhythm": "Eight eighths filling one bar. The last fifth reaches the third an octave up.",
+      "applications": ["major-home", "minor-eleventh"],
+      "applicationSoundings": [
+        { "id": "major-home", "degrees": ["1", "5", "2", "6", "3", "7", "5", "3"], "line": "1–5, 2–6, 3–7, and 5–3" },
+        { "id": "minor-eleventh", "degrees": ["♭3", "♭7", "11", "1", "5", "9", "♭7", "5"], "line": "♭3–♭7, 11–1, 5–9, and ♭7–5" }
+      ]
+    },
+    {
+      "id": "classic-major-sixths",
+      "kind": "composed-study",
+      "tonalCenter": "C",
+      "keyQuality": "major",
+      "intervalsFromTonic": [0, 9, 2, 11, 4, 12, 7, 16],
+      "diatonicSteps": [0, 5, 1, 6, 2, 7, 4, 9],
+      "durationBeats": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+      "degrees": ["1", "6", "2", "7", "3", "1", "5", "3"],
+      "rhythm": "Eight eighths filling one bar.",
+      "applications": ["major-home", "lydian-from-fifth"],
+      "applicationSoundings": [
+        { "id": "major-home", "degrees": ["1", "6", "2", "7", "3", "1", "5", "3"], "line": "1–6, 2–7, 3–1, and 5–3" },
+        { "id": "lydian-from-fifth", "degrees": ["5", "3", "6", "♯11", "7", "5", "9", "7"], "line": "5–3, 6–♯11, 7–5, and 9–7" }
+      ],
+      "lydianNote": "From the fifth, scale degree 7 of the study is the sharp eleventh of the major chord. The perfect fifth is also present, so the application stays on major seventh and does not use a flat-five quality."
+    },
+    {
+      "id": "classic-dominant-seventh",
+      "kind": "composed-study",
+      "tonalCenter": "C",
+      "keyQuality": "major",
+      "intervalsFromTonic": [0, 4, 7, 10, 7, 4, 0],
+      "diatonicSteps": [0, 2, 4, 6, 4, 2, 0],
+      "durationBeats": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1],
+      "degrees": ["1", "3", "5", "♭7", "5", "3", "1"],
+      "rhythm": "Six eighths and a quarter-note root. The flat seventh uses diatonic step 6 so it stays the lowered seventh letter.",
+      "applications": ["dominant-home", "minor-into-dominant"],
+      "adaptationLimit": "Home pitches stay the dominant arpeggio 1–3–5–♭7–5–3–1. Over a minor chord a minor third below, the same pitches are ♭3–5–♭7–♭9, and ♭9 is not a minor-seventh chord tone. The minor chord therefore covers only ♭3–5–♭7. The dominant on the study’s root takes the rest: ♭7–5–3–1.",
+      "applicationSoundings": [
+        { "id": "dominant-home", "degrees": ["1", "3", "5", "♭7", "5", "3", "1"], "line": "1–3–5–♭7" },
+        { "id": "minor-into-dominant", "degrees": ["♭3", "5", "♭7", "♭7", "5", "3", "1"], "line": "♭3–5–♭7" }
+      ]
+    },
+    {
+      "id": "classic-minor-leading-tone",
+      "kind": "composed-study",
+      "tonalCenter": "A",
+      "keyQuality": "minor",
+      "scaleContext": "A harmonic minor. The line does not sound every degree.",
+      "pitchesInA": ["G#", "A", "C", "E", "A"],
+      "intervalsFromTonic": [-1, 0, 3, 7, 0],
+      "diatonicSteps": [-1, 0, 2, 4, 0],
+      "durationBeats": [0.5, 0.5, 0.5, 0.5, 2],
+      "degrees": ["7", "1", "♭3", "5", "1"],
+      "rhythm": "Four eighths and a half-note tonic. The leading tone is diatonic step −1, one letter below the tonic.",
+      "applications": ["minor-home", "minor-cadence"],
+      "applicationSoundings": [
+        { "id": "minor-home", "degrees": ["7", "1", "♭3", "5", "1"] },
+        { "id": "minor-cadence", "degrees": ["3", "1", "♭3", "5", "1"] }
+      ],
+      "cadence": "The first eighth is the only note on V. It is the major third of V and the leading tone of i. The half-note tonic starts on beat 3 and must stay on the minor chord."
+    },
+    {
+      "id": "classic-bebop-resolution",
+      "kind": "composed-study",
+      "phrase": true,
+      "tonalCenter": "C",
+      "keyQuality": "major",
+      "pitchesInC": ["G", "F♯", "F", "rest", "D", "F", "E", "C"],
+      "intervalsFromTonic": [7, 6, 5, 2, 5, 4, 0],
+      "diatonicSteps": [4, 3, 3, 1, 3, 2, 0],
+      "durationBeats": [0.5, 0.5, 1, 0.5, 1, 2, 2],
+      "rests": [{ "atBeat": 2, "beats": 0.5 }],
+      "degreesFromTonic": ["5", "♯4", "4", "2", "4", "3", "1"],
+      "rhythm": "Two bars. Bar 1 starts on the downbeat: eighth, eighth, quarter, eighth rest, eighth, quarter. Bar 2 is two half notes. The rest puts the fifth on the & of 3.",
+      "target": { "interval": 4, "diatonicStep": 2, "beats": 2, "startBeat": 4, "role": "3rd of I, or 5th of vi on the second landing" },
+      "applications": ["five-one", "five-to-six"],
+      "applicationSoundings": [
+        { "id": "five-one", "degrees": ["1", "maj7", "♭7", "5", "♭7", "3", "1"] },
+        { "id": "five-to-six", "degrees": ["1", "maj7", "♭7", "5", "♭7", "5", "♭3"] }
+      ],
+      "listening": "No recording was claimed or verified.",
+      "sources": [
+        {
+          "role": "concept",
+          "title": "Bebop scale",
+          "url": "https://en.wikipedia.org/wiki/Bebop_scale",
+          "locator": "Section “Bebop dominant scale”"
+        }
+      ],
+      "adaptation": {
+        "kind": "original",
+        "statement": "Original two-bar phrase. The cited device is only the offbeat chromatic between the root and ♭7. The line is not an eight-note bebop scale and not a transcription."
+      }
+    },
+    {
+      "id": "classic-guide-tone-cadence",
+      "kind": "composed-study",
+      "phrase": true,
+      "tonalCenter": "C",
+      "keyQuality": "major",
+      "pitchesInC": ["rest", "F", "C5", "B", "F", "E", "C"],
+      "intervalsFromTonic": [5, 12, 11, 5, 4, 0],
+      "diatonicSteps": [3, 7, 6, 3, 2, 0],
+      "durationBeats": [0.5, 1, 1, 1, 2, 2],
+      "rests": [{ "atBeat": 0, "beats": 0.5 }],
+      "degreesFromTonic": ["4", "1", "7", "4", "3", "1"],
+      "rhythm": "Two bars. Eighth rest, eighth, three quarters, then two half notes. The first attack is on the & of 1.",
+      "target": { "interval": 4, "diatonicStep": 2, "beats": 2, "startBeat": 4, "role": "3rd of I" },
+      "applications": ["two-five-one", "tritone-sub"],
+      "applicationSoundings": [
+        { "id": "two-five-one", "degrees": ["♭3", "♭7", "3", "♭7", "3", "1"] },
+        { "id": "tritone-sub", "degrees": ["♭3", "♭7", "♭7", "3", "3", "1"] }
+      ],
+      "listening": "No recording was claimed or verified.",
+      "spellingLimit": "On ♭II7 the 7th is the same pitch as the 3rd of V. This line keeps the major-key leading-tone letter (B in C), not C♭.",
+      "sources": [
+        {
+          "role": "concept",
+          "title": "Guide-Tone Space",
+          "url": "https://mtosmt.org/issues/mto.19.25.2/mto.19.25.2.smither.html",
+          "locator": "§1.3, quoting Levine 1995, p. 22. That book page was not inspected directly."
+        },
+        {
+          "role": "concept",
+          "title": "Jazz Voicings",
+          "url": "https://viva.pressbooks.pub/openmusictheory/chapter/jazz-voicings/",
+          "locator": "Section “Two upper voices: the 3–7 voice leading paradigm,” Example 4"
+        },
+        {
+          "role": "concept",
+          "title": "Jazz Chord Voicings",
+          "url": "https://musictheory.pugetsound.edu/mt21c/JazzChordVoicings.html",
+          "locator": "Subsection 31.7.1 Guide Tones"
+        }
+      ],
+      "adaptation": {
+        "kind": "original",
+        "statement": "Original single-line phrase. The textbook paradigm is two voices at once. This melody states the 7th-to-3rd steps one after another. Not a transcription."
+      }
+    },
+    {
+      "id": "classic-blue-third",
+      "kind": "composed-study",
+      "phrase": true,
+      "tonalCenter": "F",
+      "keyQuality": "major",
+      "pitchesInF": ["rest", "C", "E♭", "A♭", "A"],
+      "intervalsFromTonic": [7, 10, 3, 4],
+      "diatonicSteps": [4, 6, 2, 2],
+      "durationBeats": [0.5, 1, 0.5, 1.5],
+      "rests": [{ "atBeat": 0, "beats": 0.5 }],
+      "degreesFromTonic": ["5", "♭7", "♭3", "3"],
+      "rhythm": "One bar. Eighth rest, eighth, quarter, eighth, dotted quarter. The first attack is on the & of 1. The major 3rd is the longest note.",
+      "target": { "interval": 4, "diatonicStep": 2, "beats": 1.5, "startBeat": 2.5, "role": "major 3rd of the dominant" },
+      "applications": ["into-dominant", "dominant-home"],
+      "applicationSoundings": [
+        { "id": "into-dominant", "degrees": ["1", "♭3", "♭3", "3"] },
+        { "id": "dominant-home", "degrees": ["5", "♭7", "♭3", "3"] }
+      ],
+      "listening": "No recording was claimed or verified.",
+      "colorLabelLimit": "The dominant color table names pitch class 3 as ♯9. In this phrase that pitch is the blue ♭3, one eighth long, resolving to the major 3rd. It is not a sharp-nine chord.",
+      "sources": [
+        {
+          "role": "concept",
+          "title": "Blues Melodies and the Blues Scale",
+          "url": "https://viva.pressbooks.pub/openmusictheory/chapter/blues-melodies-and-the-blues-scale/",
+          "locator": "Section “The Blues Scale,” Example 4"
+        },
+        {
+          "role": "concept",
+          "title": "Blue note",
+          "url": "https://en.wikipedia.org/wiki/Blue_note",
+          "locator": "Section “Origins and meaning”"
+        }
+      ],
+      "adaptation": {
+        "kind": "original",
+        "statement": "Original one-bar phrase using the ♭3–3 clash and the flat seventh. Not a blues scale in scale order and not a transcription."
+      }
+    }
+  ]
+}

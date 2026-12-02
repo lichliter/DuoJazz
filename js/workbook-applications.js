@@ -63,7 +63,7 @@ function diatonic(elements, scale) {
   });
 }
 
-export function workbookApplicationDefinitions(licks, fragments) {
+export function workbookApplicationDefinitions(licks, fragments, options) {
   const source = (id) => licks.find((lick) => lick.id === id).elements.map((el) => ({ ...el }));
   const variant = (id, label, pattern, elements, extra = {}) => ({ id, label, pattern, elements, pickupBeats: 0, ...extra });
   const base = (lickId, pattern, extra = {}) => variant("original", "Original", pattern, source(lickId), extra);
@@ -427,5 +427,9 @@ export function workbookApplicationDefinitions(licks, fragments) {
   context("nnr", "major-resolution", "Dominant to major", "Start the thirteen-to-flat-thirteen voice-leading on V before its ninth arrival on I.",
     [base("nnr", [chord(7, "dominant"), chord(0, "major")])]);
 
+  // Catalog scans ask for sourceKind. Lesson building leaves these objects unchanged.
+  if (options?.provenance) {
+    for (const definition of g) definition.sourceKind = "workbook";
+  }
   return g;
 }

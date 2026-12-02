@@ -6,6 +6,8 @@ import {
   tuneById,
   tuneBarCount,
   tuneFormBars,
+  tuneFormId,
+  deriveTuneForms,
   tuneSectionMeta,
   spotsForTune,
   tuneApplicationId,
@@ -45,6 +47,7 @@ import {
   sessionPrimaryAction,
 } from "./session.js";
 import { expectedNotesFor, gradeSession, synthTrack } from "./grade.js";
+import { formTimeline, matchApplication } from "./practice-catalog.js";
 
 const EXPECTED_CHORDS = {
   "nows-time": {
@@ -302,6 +305,55 @@ const BLUE_BOSSA_CHORDS = [
   "Cm7", "Cm7", "Fm7", "Fm7", "Dm7♭5", "G7♭9", "Cm7", "Cm7",
   "E♭m7", "A♭7", "D♭maj7", "D♭maj7", "Dm7♭5", "G7♭9", "Cm7", "Dm7♭5", "G7♭9",
 ];
+
+test("tuneFormBars wraps each legacy chord array once and deriveTuneForms keeps that list", () => {
+  const forms = deriveTuneForms(TUNES);
+  for (const tune of TUNES) {
+    const source = tune.sections.flatMap((section) => section.bars);
+    const bars = tuneFormBars(tune);
+    assert.equal(bars.length, source.length, tune.id);
+    for (let index = 0; index < bars.length; index += 1) {
+      assert.deepEqual(Object.keys(bars[index]), ["chords"], tune.id);
+      assert.equal(bars[index].chords, source[index], tune.id);
+    }
+    assert.deepEqual(forms[tuneFormId(tune.id)].bars, bars, tune.id);
+  }
+});
+
+test("tuneFormBars keeps a compiled bar record and the form stays readable", () => {
+  const chord = { intervalFromTonic: 0, quality: "minor7", durationBeats: 3 };
+  const alternate = { intervalFromTonic: 7, quality: "dominant7", durationBeats: 3 };
+  const record = {
+    chords: [chord],
+    timeSignature: "3/4",
+    ending: 2,
+    repeatEnd: true,
+    alternates: [alternate],
+  };
+  const tune = {
+    id: "compiled-shape",
+    title: "Compiled Shape",
+    chords: "catalog chart",
+    keyQuality: "minor",
+    sections: [{ bars: [record] }],
+  };
+  const [bar] = tuneFormBars(tune);
+  assert.notEqual(bar, record);
+  assert.deepEqual(bar, record);
+  assert.equal(bar.chords, record.chords);
+  assert.equal(Array.isArray(bar.chords), true);
+  const form = deriveTuneForms([tune])[tuneFormId(tune.id)];
+  assert.deepEqual(form.bars, [bar]);
+  const timeline = formTimeline(form);
+  assert.equal(timeline.length, 1);
+  assert.equal(timeline[0].quality, "minor7");
+  assert.equal(Array.isArray(matchApplication(form, {
+    id: "probe",
+    pickupBeats: 0,
+    pattern: [{ family: "minor", root: 0, beats: 3 }],
+    elements: [{ type: "note", beats: 3 }],
+  })), true);
+});
 
 test("Blue Bossa form has 16 bars with the lead-sheet chords", () => {
   const tune = tuneById("blue-bossa");

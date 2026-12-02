@@ -626,7 +626,11 @@ export function tuneBarCount(tune) {
 }
 
 export function tuneFormBars(tune) {
-  return tune.sections.flatMap((section) => section.bars.map((chords) => ({ chords })));
+  return tune.sections.flatMap((section) => section.bars.map((bar) => {
+    if (Array.isArray(bar)) return { chords: bar };
+    if (bar && typeof bar === "object" && Array.isArray(bar.chords)) return { ...bar };
+    return { chords: bar };
+  }));
 }
 
 /** Excerpt form whose bars are a slice of the tune, so the chart and the lesson cannot drift. */

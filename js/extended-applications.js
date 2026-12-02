@@ -64,7 +64,7 @@ function scaleDurations(elements, factor) {
   return elements.map((element) => ({ ...element, beats: element.beats * factor }));
 }
 
-export function extendedApplicationDefinitions(licks, fragments) {
+export function extendedApplicationDefinitions(licks, fragments, options) {
   const source = (id) => licks.find((lick) => lick.id === id).elements.map((el) => ({ ...el }));
   const variant = (id, label, pattern, elements, extra = {}) => ({
     id,
@@ -468,5 +468,9 @@ export function extendedApplicationDefinitions(licks, fragments) {
   );
 
   void fragments;
+  // Catalog scans ask for sourceKind. Lesson building leaves these objects unchanged.
+  if (options?.provenance) {
+    for (const definition of definitions) definition.sourceKind = "extended";
+  }
   return definitions;
 }

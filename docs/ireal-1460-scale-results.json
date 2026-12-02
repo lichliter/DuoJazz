@@ -1,0 +1,1263 @@
+{
+  "measuredAt": "2026-12-02T06:50:43.986Z",
+  "node": "v24.22.3",
+  "host": {
+    "platform": "linux",
+    "release": "6.12.115",
+    "arch": "x64",
+    "cpu": "AMD EPYC 9534 64-Core Processor",
+    "cpuCount": 2,
+    "totalMem": 8313253888,
+    "freeMem": 5939716096
+  },
+  "git": {
+    "branch": "feat/ireal-1460-and-licks",
+    "head": "95e8b91fa3818622b225459161c9184b40735a90",
+    "dirtyFiles": 26
+  },
+  "method": {
+    "coldRuns": "separate node --expose-gc processes; heap after global.gc()",
+    "gzip": "zlib gzip level 6",
+    "brotli": "zlib brotli quality 5",
+    "bars": "written section.bars; meter is each bar's timeSignature, carried forward; 4/4 and 2/2 are four quarters",
+    "optIn": "createCoverageReport exampleLimit 0; counts every spot; stores no placement or rejection example",
+    "legacy": "matchApplication on the same normalized forms; buildPracticeCatalog does not include classic studies",
+    "chordTones": "raw corpus throws on object bars; filtered run rewrites bars to arrays and drops charts whose qualities chordToneIntervals rejects",
+    "dom": "element counts follow renderChartGrid and library-ui createElement plans; no browser layout",
+    "bounded": "no placement lists; per-variant spot totals discarded after the disagreement count"
+  },
+  "sizes": {
+    "precacheFiles": 161,
+    "precacheRawBytes": 14869608,
+    "precacheIncludesCatalog": false,
+    "precacheIncludesClassicLicks": true,
+    "diskPrecacheListsCatalog": false,
+    "diskPrecacheListsClassicLicks": true,
+    "pwa": {
+      "precache": {
+        "exists": true,
+        "matchesHead": false,
+        "matchesWalker": true,
+        "listsCatalog": false,
+        "listsClassicLicks": true
+      },
+      "version": {
+        "exists": true,
+        "matchesHead": false,
+        "matchesWalker": true
+      },
+      "sw": {
+        "exists": true,
+        "importsPrecache": true,
+        "usesPrecacheUrls": true,
+        "cacheAddAll": true
+      }
+    },
+    "buckets": {
+      "js/vendor": {
+        "files": 2,
+        "raw": 7530537
+      },
+      "images": {
+        "files": 3,
+        "raw": 3209654
+      },
+      "sound/samples": {
+        "files": 76,
+        "raw": 2236426
+      },
+      "js (app)": {
+        "files": 54,
+        "raw": 883258
+      },
+      "fonts": {
+        "files": 7,
+        "raw": 716712
+      },
+      "css": {
+        "files": 6,
+        "raw": 126960
+      },
+      "icons": {
+        "files": 7,
+        "raw": 110246
+      },
+      "index.html": {
+        "files": 1,
+        "raw": 30865
+      },
+      "sound (other)": {
+        "files": 2,
+        "raw": 18006
+      },
+      "sound.html": {
+        "files": 1,
+        "raw": 4123
+      },
+      "gallery.html": {
+        "files": 1,
+        "raw": 2103
+      },
+      "manifest.webmanifest": {
+        "files": 1,
+        "raw": 718
+      }
+    },
+    "textAssets": {
+      "files": 70,
+      "raw": 8597948,
+      "gzip": 2672544,
+      "brotli": 2375393
+    },
+    "catalogFile": {
+      "path": "catalog/ireal-tunes.js",
+      "bytes": 6952186,
+      "mtimeMs": 1796193809386.952,
+      "raw": 6952186,
+      "gzip": 266069,
+      "brotli": 229021,
+      "present": true
+    },
+    "classicLicksFile": {
+      "path": "js/licks/classic-vocabulary.js",
+      "bytes": 19614,
+      "mtimeMs": 1796192360578.744,
+      "raw": 19614,
+      "gzip": 4972,
+      "brotli": 4765,
+      "present": true
+    }
+  },
+  "baseline": {
+    "runs": 5,
+    "coldImportMs": {
+      "n": 5,
+      "min": 102.68838399999999,
+      "median": 105.81286499999999,
+      "max": 114.19673900000001,
+      "mean": 107.527593
+    },
+    "retainedHeap": {
+      "n": 5,
+      "min": 8008608,
+      "median": 8010672,
+      "max": 8059104,
+      "mean": 8023345.6
+    },
+    "samples": [
+      {
+        "coldImportMs": 109.921897,
+        "retained": {
+          "heapUsed": 8008608,
+          "heapTotal": 20680704,
+          "rss": 44273664,
+          "external": 65540
+        },
+        "counts": {
+          "tunes": 11,
+          "licks": 35,
+          "modules": 36,
+          "lessons": 4140,
+          "chartLibrary": 22,
+          "chartModules": 22,
+          "practiceGroups": 166,
+          "practiceLessons": 3091,
+          "practiceApplications": 3091,
+          "practiceChoices": 2822,
+          "practiceDefinitions": 166,
+          "variants": 269,
+          "variantsSkipped": 0,
+          "chordToneLessons": 854,
+          "chordToneLicks": 442
+        },
+        "tuneShape": {
+          "tunes": 11,
+          "bars": {
+            "n": 11,
+            "min": 12,
+            "median": 24,
+            "max": 36,
+            "mean": 23.272727272727273
+          },
+          "chords": {
+            "n": 11,
+            "min": 16,
+            "median": 24,
+            "max": 39,
+            "mean": 26.181818181818183
+          }
+        },
+        "warmPracticeCatalogMs": 46.70851300000001,
+        "warmRebuiltLessons": 3091,
+        "warmChordToneMs": 5.812284000000005
+      },
+      {
+        "coldImportMs": 102.68838399999999,
+        "retained": {
+          "heapUsed": 8027928,
+          "heapTotal": 20680704,
+          "rss": 49209344,
+          "external": 65540
+        },
+        "counts": {
+          "tunes": 11,
+          "licks": 35,
+          "modules": 36,
+          "lessons": 4140,
+          "chartLibrary": 22,
+          "chartModules": 22,
+          "practiceGroups": 166,
+          "practiceLessons": 3091,
+          "practiceApplications": 3091,
+          "practiceChoices": 2822,
+          "practiceDefinitions": 166,
+          "variants": 269,
+          "variantsSkipped": 0,
+          "chordToneLessons": 854,
+          "chordToneLicks": 442
+        },
+        "tuneShape": {
+          "tunes": 11,
+          "bars": {
+            "n": 11,
+            "min": 12,
+            "median": 24,
+            "max": 36,
+            "mean": 23.272727272727273
+          },
+          "chords": {
+            "n": 11,
+            "min": 16,
+            "median": 24,
+            "max": 39,
+            "mean": 26.181818181818183
+          }
+        },
+        "warmPracticeCatalogMs": 45.74188799999999,
+        "warmRebuiltLessons": 3091,
+        "warmChordToneMs": 2.0364130000000102
+      },
+      {
+        "coldImportMs": 105.81286499999999,
+        "retained": {
+          "heapUsed": 8010416,
+          "heapTotal": 20418560,
+          "rss": 40194048,
+          "external": 65540
+        },
+        "counts": {
+          "tunes": 11,
+          "licks": 35,
+          "modules": 36,
+          "lessons": 4140,
+          "chartLibrary": 22,
+          "chartModules": 22,
+          "practiceGroups": 166,
+          "practiceLessons": 3091,
+          "practiceApplications": 3091,
+          "practiceChoices": 2822,
+          "practiceDefinitions": 166,
+          "variants": 269,
+          "variantsSkipped": 0,
+          "chordToneLessons": 854,
+          "chordToneLicks": 442
+        },
+        "tuneShape": {
+          "tunes": 11,
+          "bars": {
+            "n": 11,
+            "min": 12,
+            "median": 24,
+            "max": 36,
+            "mean": 23.272727272727273
+          },
+          "chords": {
+            "n": 11,
+            "min": 16,
+            "median": 24,
+            "max": 39,
+            "mean": 26.181818181818183
+          }
+        },
+        "warmPracticeCatalogMs": 57.42100000000002,
+        "warmRebuiltLessons": 3091,
+        "warmChordToneMs": 4.895285000000001
+      },
+      {
+        "coldImportMs": 114.19673900000001,
+        "retained": {
+          "heapUsed": 8059104,
+          "heapTotal": 20680704,
+          "rss": 42172416,
+          "external": 65540
+        },
+        "counts": {
+          "tunes": 11,
+          "licks": 35,
+          "modules": 36,
+          "lessons": 4140,
+          "chartLibrary": 22,
+          "chartModules": 22,
+          "practiceGroups": 166,
+          "practiceLessons": 3091,
+          "practiceApplications": 3091,
+          "practiceChoices": 2822,
+          "practiceDefinitions": 166,
+          "variants": 269,
+          "variantsSkipped": 0,
+          "chordToneLessons": 854,
+          "chordToneLicks": 442
+        },
+        "tuneShape": {
+          "tunes": 11,
+          "bars": {
+            "n": 11,
+            "min": 12,
+            "median": 24,
+            "max": 36,
+            "mean": 23.272727272727273
+          },
+          "chords": {
+            "n": 11,
+            "min": 16,
+            "median": 24,
+            "max": 39,
+            "mean": 26.181818181818183
+          }
+        },
+        "warmPracticeCatalogMs": 63.038321000000025,
+        "warmRebuiltLessons": 3091,
+        "warmChordToneMs": 5.490911000000011
+      },
+      {
+        "coldImportMs": 105.01808,
+        "retained": {
+          "heapUsed": 8010672,
+          "heapTotal": 20418560,
+          "rss": 44912640,
+          "external": 65540
+        },
+        "counts": {
+          "tunes": 11,
+          "licks": 35,
+          "modules": 36,
+          "lessons": 4140,
+          "chartLibrary": 22,
+          "chartModules": 22,
+          "practiceGroups": 166,
+          "practiceLessons": 3091,
+          "practiceApplications": 3091,
+          "practiceChoices": 2822,
+          "practiceDefinitions": 166,
+          "variants": 269,
+          "variantsSkipped": 0,
+          "chordToneLessons": 854,
+          "chordToneLicks": 442
+        },
+        "tuneShape": {
+          "tunes": 11,
+          "bars": {
+            "n": 11,
+            "min": 12,
+            "median": 24,
+            "max": 36,
+            "mean": 23.272727272727273
+          },
+          "chords": {
+            "n": 11,
+            "min": 16,
+            "median": 24,
+            "max": 39,
+            "mean": 26.181818181818183
+          }
+        },
+        "warmPracticeCatalogMs": 58.3845,
+        "warmRebuiltLessons": 3091,
+        "warmChordToneMs": 2.4845390000000123
+      }
+    ]
+  },
+  "charts": {
+    "runs": 3,
+    "coldImportMs": {
+      "n": 3,
+      "min": 101.93279799999999,
+      "median": 105.671032,
+      "max": 108.047908,
+      "mean": 105.217246
+    },
+    "retainedHeap": {
+      "n": 3,
+      "min": 8563232,
+      "median": 8576176,
+      "max": 8810704,
+      "mean": 8650037.333333334
+    },
+    "samples": [
+      {
+        "coldImportMs": 105.671032,
+        "retained": {
+          "heapUsed": 8563232,
+          "heapTotal": 21340160,
+          "rss": 47988736,
+          "external": 65540
+        },
+        "chartTuneListMs": 0.2684929999999781,
+        "chartTuneListCount": 11,
+        "pianoGridMs": 7.788989000000015,
+        "pianoGrid": {
+          "elements": 1173,
+          "perTune": {
+            "n": 11,
+            "min": 59,
+            "median": 104,
+            "max": 163,
+            "mean": 106.63636363636364
+          },
+          "bars": {
+            "n": 11,
+            "min": 12,
+            "median": 24,
+            "max": 36,
+            "mean": 23.272727272727273
+          }
+        },
+        "matrixGrids": 924,
+        "matrixMs": 55.25541199999998,
+        "msPerGrid": 0.059800229437229416,
+        "instruments": 7,
+        "keys": 12
+      },
+      {
+        "coldImportMs": 101.93279799999999,
+        "retained": {
+          "heapUsed": 8576176,
+          "heapTotal": 20815872,
+          "rss": 42938368,
+          "external": 65540
+        },
+        "chartTuneListMs": 0.2700370000000021,
+        "chartTuneListCount": 11,
+        "pianoGridMs": 5.239603000000017,
+        "pianoGrid": {
+          "elements": 1173,
+          "perTune": {
+            "n": 11,
+            "min": 59,
+            "median": 104,
+            "max": 163,
+            "mean": 106.63636363636364
+          },
+          "bars": {
+            "n": 11,
+            "min": 12,
+            "median": 24,
+            "max": 36,
+            "mean": 23.272727272727273
+          }
+        },
+        "matrixGrids": 924,
+        "matrixMs": 43.530733,
+        "msPerGrid": 0.047111182900432896,
+        "instruments": 7,
+        "keys": 12
+      },
+      {
+        "coldImportMs": 108.047908,
+        "retained": {
+          "heapUsed": 8810704,
+          "heapTotal": 21078016,
+          "rss": 49889280,
+          "external": 65540
+        },
+        "chartTuneListMs": 0.24104299999999057,
+        "chartTuneListCount": 11,
+        "pianoGridMs": 4.005555999999984,
+        "pianoGrid": {
+          "elements": 1173,
+          "perTune": {
+            "n": 11,
+            "min": 59,
+            "median": 104,
+            "max": 163,
+            "mean": 106.63636363636364
+          },
+          "bars": {
+            "n": 11,
+            "min": 12,
+            "median": 24,
+            "max": 36,
+            "mean": 23.272727272727273
+          }
+        },
+        "matrixGrids": 924,
+        "matrixMs": 44.86594100000002,
+        "msPerGrid": 0.048556213203463226,
+        "instruments": 7,
+        "keys": 12
+      }
+    ]
+  },
+  "practiceModuleOnly": {
+    "runs": 3,
+    "coldImportMs": {
+      "n": 3,
+      "min": 1.297532000000004,
+      "median": 1.3685490000000016,
+      "max": 1.4790149999999969,
+      "mean": 1.3816986666666675
+    },
+    "retainedHeap": {
+      "n": 3,
+      "min": 133592,
+      "median": 134536,
+      "max": 134536,
+      "mean": 134221.33333333334
+    },
+    "samples": [
+      {
+        "specifier": "../js/practice-catalog.js",
+        "exportName": "buildPracticeCatalog",
+        "count": null,
+        "coldImportMs": 1.4790149999999969,
+        "retained": {
+          "heapUsed": 133592,
+          "heapTotal": 0,
+          "rss": 655360,
+          "external": 38440
+        }
+      },
+      {
+        "specifier": "../js/practice-catalog.js",
+        "exportName": "buildPracticeCatalog",
+        "count": null,
+        "coldImportMs": 1.297532000000004,
+        "retained": {
+          "heapUsed": 134536,
+          "heapTotal": 0,
+          "rss": 524288,
+          "external": 38440
+        }
+      },
+      {
+        "specifier": "../js/practice-catalog.js",
+        "exportName": "buildPracticeCatalog",
+        "count": null,
+        "coldImportMs": 1.3685490000000016,
+        "retained": {
+          "heapUsed": 134536,
+          "heapTotal": 0,
+          "rss": 524288,
+          "external": 38440
+        }
+      }
+    ]
+  },
+  "tunesModuleOnly": {
+    "runs": 3,
+    "coldImportMs": {
+      "n": 3,
+      "min": 1.0481570000000033,
+      "median": 1.0632299999999972,
+      "max": 1.1527950000000047,
+      "mean": 1.0880606666666683
+    },
+    "retainedHeap": {
+      "n": 3,
+      "min": 160400,
+      "median": 160400,
+      "max": 160544,
+      "mean": 160448
+    },
+    "samples": [
+      {
+        "specifier": "../js/tunes.js",
+        "exportName": "TUNES",
+        "count": 11,
+        "coldImportMs": 1.1527950000000047,
+        "retained": {
+          "heapUsed": 160544,
+          "heapTotal": 0,
+          "rss": 655360,
+          "external": 4
+        }
+      },
+      {
+        "specifier": "../js/tunes.js",
+        "exportName": "TUNES",
+        "count": 11,
+        "coldImportMs": 1.0481570000000033,
+        "retained": {
+          "heapUsed": 160400,
+          "heapTotal": 0,
+          "rss": 524288,
+          "external": 4
+        }
+      },
+      {
+        "specifier": "../js/tunes.js",
+        "exportName": "TUNES",
+        "count": 11,
+        "coldImportMs": 1.0632299999999972,
+        "retained": {
+          "heapUsed": 160400,
+          "heapTotal": 0,
+          "rss": 655360,
+          "external": 4
+        }
+      }
+    ]
+  },
+  "persistence": {
+    "lessonCount": 4140,
+    "emptyMasteryMs": 0.8308049399999998,
+    "normalizeMasteryMs": 1.6204253999999991,
+    "emptyLessonSlots": 4140,
+    "compactEmptyBytes": 71,
+    "compactOneLessonBytes": 129,
+    "compactAllLessonsTwelveKeysBytes": 754766,
+    "supabaseRowsAllLessonsTwelveKeys": 99360,
+    "supabasePayloadBytes": 13847329,
+    "supabaseRowBytes": {
+      "n": 99360,
+      "min": 106,
+      "median": 138,
+      "max": 183,
+      "mean": 138.36521739130436
+    },
+    "supabaseOnePassRows": 1,
+    "supabaseChunkSize": 500,
+    "supabaseRequests": 199,
+    "journalKeys": 99360,
+    "journalChars": 16765152,
+    "myChartsLiveBytes": 317,
+    "myChartsLiveCount": 22
+  },
+  "feature": {
+    "corpus": {
+      "playlist": "Jazz 1460",
+      "tuneCount": 1460,
+      "sourceUrl": "https://forums.irealpro.com/threads/jazz-1460-standards.12753/",
+      "decodedBytes": 455937,
+      "decodedSha256": "861a74bd5f908efca0565de032bb60c3bf6ba0fb197782471bd6cd64da92224a",
+      "contentSha256": "1cbe90f4735dd342c622f8c15e576f0f5416ee6de2b909dc3791f4b704163276",
+      "fetched": "2026-12-02",
+      "problemCount": 0,
+      "lineage": "The forum thread says to replace Jazz 1410 with this Jazz 1460 playlist."
+    },
+    "count": 1460,
+    "shape": {
+      "writtenBars": 42229,
+      "primaryChords": 58505,
+      "inlineAlts": 584,
+      "barAlts": 314,
+      "symbols": 59403,
+      "missingQuality": 2860,
+      "bars": {
+        "n": 1460,
+        "min": 7,
+        "median": 27,
+        "max": 88,
+        "mean": 28.923972602739727
+      },
+      "chords": {
+        "n": 1460,
+        "min": 7,
+        "median": 40,
+        "max": 95,
+        "mean": 40.071917808219176
+      },
+      "barsByMeter": {
+        "4/4": 38238,
+        "3/4": 3667,
+        "2/4": 29,
+        "5/4": 47,
+        "6/4": 206,
+        "6/8": 30,
+        "12/8": 12
+      },
+      "tunesEntirelyFourQuarter": 1328,
+      "tunesWithOtherMeter": 132,
+      "tunesMixedMeter": 19,
+      "missingQualitySuffixes": [
+        {
+          "suffix": "^7#11",
+          "count": 526
+        },
+        {
+          "suffix": "-9",
+          "count": 350
+        },
+        {
+          "suffix": "13",
+          "count": 350
+        },
+        {
+          "suffix": "^9",
+          "count": 145
+        },
+        {
+          "suffix": "69",
+          "count": 132
+        },
+        {
+          "suffix": "9sus",
+          "count": 126
+        },
+        {
+          "suffix": "7#9#5",
+          "count": 111
+        },
+        {
+          "suffix": "h",
+          "count": 107
+        },
+        {
+          "suffix": "7b5",
+          "count": 103
+        },
+        {
+          "suffix": "13b9",
+          "count": 88
+        },
+        {
+          "suffix": "^",
+          "count": 84
+        },
+        {
+          "suffix": "9#11",
+          "count": 72
+        }
+      ]
+    },
+    "normalize": {
+      "scannable": 1460,
+      "skipped": 0,
+      "byReason": {},
+      "otherMeterBars": 3991
+    },
+    "variants": {
+      "total": 287,
+      "bySource": {
+        "workbook": 205,
+        "extended": 41,
+        "custom": 23,
+        "classic": 18
+      },
+      "legacyRunnable": 287,
+      "classicStudies": 9,
+      "classicVariants": 18,
+      "classicError": null,
+      "matcherExportsBoundedMode": true
+    },
+    "naiveWrap": {
+      "tuneFormBars": {
+        "threw": false,
+        "bars": 26,
+        "chordLists": true
+      },
+      "consumer": {
+        "name": "matchApplication",
+        "called": true,
+        "threw": false
+      }
+    },
+    "optIn": {
+      "matcher": "createCoverageReport",
+      "exampleLimit": 0,
+      "placementsStored": 0,
+      "rejectionExamples": 0,
+      "forms": 1460,
+      "skipped": 0,
+      "otherMeterBars": 3991,
+      "comparisons": 419020,
+      "hits": 208275,
+      "spots": 1155943,
+      "errors": 0,
+      "ms": 7868.172283,
+      "normalizeMs": null,
+      "msPerForm": 5.389159097945205,
+      "hitRate": 0.4970526466517111,
+      "matchedVariants": 284,
+      "rejections": {
+        "quality-clash": 9707929,
+        "altered-quality": 1148881,
+        "suffix-clash": 761435,
+        "ending": 260259,
+        "slash-bass": 39349,
+        "root-clash": 2139063,
+        "navigation": 117387,
+        "missing-root": 27105,
+        "insufficient-duration": 70671,
+        "held-across-change": 85973
+      },
+      "oneChartMs": {
+        "n": 36,
+        "min": 1.520317000000432,
+        "median": 4.011335000000145,
+        "max": 8.285455000001093,
+        "mean": 4.069277611111172
+      }
+    },
+    "legacy": {
+      "matcher": "matchApplication",
+      "placementsStored": 0,
+      "forms": 1460,
+      "comparisons": 419020,
+      "hits": 215288,
+      "spots": 1177409,
+      "errors": 0,
+      "ms": 2155.535038,
+      "msPerForm": 1.4763938616438357,
+      "hitRate": 0.5137893179323183,
+      "matchedVariants": 284,
+      "oneChartMs": {
+        "n": 36,
+        "min": 0.5835080000015296,
+        "median": 1.335054000001037,
+        "max": 3.1534840000003896,
+        "mean": 1.449664916666936
+      }
+    },
+    "disagreement": {
+      "legacyRunnable": 287,
+      "fewerOptSpots": 217,
+      "moreOptSpots": 52,
+      "equalSpots": 18
+    },
+    "search": {
+      "naiveEmpty": {
+        "query": "",
+        "matches": 1460,
+        "iterations": 50,
+        "msPerQuery": 0.04230824000002031
+      },
+      "naiveLetter": {
+        "query": "a",
+        "matches": 1278,
+        "iterations": 50,
+        "msPerQuery": 0.07394466000001558
+      },
+      "naiveSelective": {
+        "query": "9.20 special",
+        "matches": 1,
+        "iterations": 50,
+        "msPerQuery": 0.06709313999999722
+      },
+      "indexedEmpty": {
+        "query": "",
+        "matches": 1460,
+        "iterations": 50,
+        "msPerQuery": 0.02928805999999895
+      },
+      "indexedLetter": {
+        "query": "a",
+        "matches": 1278,
+        "iterations": 50,
+        "msPerQuery": 0.020946320000002742
+      },
+      "indexedSelective": {
+        "query": "9.20 special",
+        "matches": 1,
+        "iterations": 50,
+        "msPerQuery": 0.016974740000005113
+      },
+      "sortMs": 0.25320099999953527,
+      "sortedCount": 1460
+    },
+    "indexBytes": {
+      "raw": 193500,
+      "gzip": 36943,
+      "brotli": 35252
+    },
+    "idListBytes": 27177,
+    "dom": {
+      "pianoFailures": 0,
+      "pianoMs": 224.39025299999957,
+      "elements": 217394,
+      "perChart": {
+        "n": 1460,
+        "min": 31,
+        "median": 148,
+        "max": 383,
+        "mean": 148.9
+      },
+      "bars": {
+        "n": 1460,
+        "min": 7,
+        "median": 27,
+        "max": 88,
+        "mean": 28.923972602739727
+      },
+      "chords": 58505,
+      "suffixSpans": 57818,
+      "nestedAlts": 584,
+      "matrixSample": {
+        "tunes": 8,
+        "instruments": 7,
+        "keys": 12,
+        "grids": 672,
+        "ms": 35.57567399999971,
+        "msPerGrid": 0.05293999107142814
+      },
+      "matrixModeled": {
+        "tunes": 1460,
+        "grids": 122640,
+        "ms": 6492.560504999947
+      },
+      "browseAll": 8760,
+      "browseWindow40": 240,
+      "rotation10": 60
+    },
+    "catalogImport": {
+      "runs": 3,
+      "coldImportMs": {
+        "n": 3,
+        "min": 246.542151,
+        "median": 254.82917999999998,
+        "max": 260.36309500000004,
+        "mean": 253.91147533333333
+      },
+      "retainedHeap": {
+        "n": 3,
+        "min": 22037376,
+        "median": 22043792,
+        "max": 22043792,
+        "mean": 22041653.333333332
+      },
+      "samples": [
+        {
+          "specifier": "file:///home/exedev/DuoJazz/catalog/ireal-tunes.js",
+          "exportName": "COMPILED_TUNES",
+          "count": 1460,
+          "coldImportMs": 246.542151,
+          "retained": {
+            "heapUsed": 22043792,
+            "heapTotal": 34865152,
+            "rss": 133693440,
+            "external": 20856526
+          }
+        },
+        {
+          "specifier": "file:///home/exedev/DuoJazz/catalog/ireal-tunes.js",
+          "exportName": "COMPILED_TUNES",
+          "count": 1460,
+          "coldImportMs": 254.82917999999998,
+          "retained": {
+            "heapUsed": 22043792,
+            "heapTotal": 35127296,
+            "rss": 138645504,
+            "external": 20856526
+          }
+        },
+        {
+          "specifier": "file:///home/exedev/DuoJazz/catalog/ireal-tunes.js",
+          "exportName": "COMPILED_TUNES",
+          "count": 1460,
+          "coldImportMs": 260.36309500000004,
+          "retained": {
+            "heapUsed": 22037376,
+            "heapTotal": 25952256,
+            "rss": 128999424,
+            "external": 13904340
+          }
+        }
+      ]
+    },
+    "eagerCatalog": {
+      "builder": "buildPracticeCatalog",
+      "includesClassic": false,
+      "additionalDefinitions": 48,
+      "scannable": 1460,
+      "skipped": 0,
+      "samples": [
+        {
+          "tunes": 16,
+          "ms": 140.82962700000007,
+          "lessons": 5435,
+          "applications": 5435,
+          "charts": 39,
+          "choices": 5166,
+          "retained": {
+            "heapUsed": 8408392,
+            "heapTotal": 9699328,
+            "rss": 27262976,
+            "external": 40
+          }
+        },
+        {
+          "tunes": 40,
+          "ms": 112.554348,
+          "lessons": 8299,
+          "applications": 8299,
+          "charts": 63,
+          "choices": 8030,
+          "retained": {
+            "heapUsed": 13290232,
+            "heapTotal": 76808192,
+            "rss": 10878976,
+            "external": 0
+          }
+        }
+      ],
+      "gate": {
+        "projectedMs": -1560.3996595000021,
+        "projectedHeap": 302132432,
+        "projectedLessons": 177752.3333333333,
+        "freemem": 5852459008,
+        "ranFull": true,
+        "skipReason": null
+      },
+      "full": {
+        "tunes": 1460,
+        "ms": 2730.330602,
+        "lessons": 203505,
+        "applications": 203505,
+        "charts": 1461,
+        "choices": 203236,
+        "retained": {
+          "heapUsed": 335901864,
+          "heapTotal": 337313792,
+          "rss": 391811072,
+          "external": 0
+        }
+      }
+    },
+    "eagerTones": {
+      "builder": "buildChordToneExercises",
+      "naive": {
+        "threw": true,
+        "message": "chords.entries is not a function or its return value is not iterable"
+      },
+      "supportedCharts": 961,
+      "excludedCharts": 499,
+      "excludedChords": 2945,
+      "samples": [
+        {
+          "charts": 16,
+          "ms": 2.6481039999999894,
+          "lessons": 1250,
+          "licks": 637,
+          "retained": {
+            "heapUsed": 1479528,
+            "heapTotal": 18350080,
+            "rss": 1310720,
+            "external": 4
+          }
+        },
+        {
+          "charts": 48,
+          "ms": 6.769063999999958,
+          "lessons": 3676,
+          "licks": 1866,
+          "retained": {
+            "heapUsed": 4241568,
+            "heapTotal": 3407872,
+            "rss": 3276800,
+            "external": 0
+          }
+        }
+      ],
+      "gate": {
+        "projectedMs": 124.34520399999906,
+        "projectedHeap": 83046021.75,
+        "freemem": 5829292032,
+        "ranFull": true,
+        "skipReason": null
+      },
+      "full": {
+        "charts": 961,
+        "ms": 235.89626399999997,
+        "lessons": 75031,
+        "licks": 38000,
+        "retained": {
+          "heapUsed": 83444848,
+          "heapTotal": 184258560,
+          "rss": 146993152,
+          "external": 0
+        }
+      },
+      "adaptation": "object bars rewritten as chord arrays; charts with a quality chordToneIntervals rejects are excluded; alt chords are not separate exercises"
+    },
+    "startup": {
+      "runs": 3,
+      "registryMs": {
+        "n": 3,
+        "min": 106.741081,
+        "median": 112.078982,
+        "max": 118.347813,
+        "mean": 112.389292
+      },
+      "catalogMs": {
+        "n": 3,
+        "min": 231.769525,
+        "median": 233.08481500000002,
+        "max": 234.177298,
+        "mean": 233.01054599999998
+      },
+      "combinedHeap": {
+        "n": 3,
+        "min": 30021048,
+        "median": 30031160,
+        "max": 30040072,
+        "mean": 30030760
+      },
+      "catalogHeap": {
+        "n": 3,
+        "min": 21982896,
+        "median": 21983744,
+        "max": 22089048,
+        "mean": 22018562.666666668
+      },
+      "samples": [
+        {
+          "registryMs": 106.741081,
+          "registryRetained": {
+            "heapUsed": 8048264,
+            "heapTotal": 20418560,
+            "rss": 41603072,
+            "external": 65540
+          },
+          "catalogCount": 1460,
+          "catalogMs": 233.08481500000002,
+          "catalogRetained": {
+            "heapUsed": 21982896,
+            "heapTotal": 38797312,
+            "rss": 122245120,
+            "external": 13838800
+          },
+          "combinedRetained": {
+            "heapUsed": 30031160,
+            "heapTotal": 59215872,
+            "rss": 163848192,
+            "external": 13904340
+          }
+        },
+        {
+          "registryMs": 112.078982,
+          "registryRetained": {
+            "heapUsed": 8037304,
+            "heapTotal": 20942848,
+            "rss": 39882752,
+            "external": 65540
+          },
+          "catalogCount": 1460,
+          "catalogMs": 234.177298,
+          "catalogRetained": {
+            "heapUsed": 21983744,
+            "heapTotal": 38273024,
+            "rss": 121335808,
+            "external": 13838800
+          },
+          "combinedRetained": {
+            "heapUsed": 30021048,
+            "heapTotal": 59215872,
+            "rss": 161218560,
+            "external": 13904340
+          }
+        },
+        {
+          "registryMs": 118.347813,
+          "registryRetained": {
+            "heapUsed": 7951024,
+            "heapTotal": 20418560,
+            "rss": 41742336,
+            "external": 65540
+          },
+          "catalogCount": 1460,
+          "catalogMs": 231.769525,
+          "catalogRetained": {
+            "heapUsed": 22089048,
+            "heapTotal": 39059456,
+            "rss": 118669312,
+            "external": 13838800
+          },
+          "combinedRetained": {
+            "heapUsed": 30040072,
+            "heapTotal": 59478016,
+            "rss": 160411648,
+            "external": 13904340
+          }
+        }
+      ]
+    }
+  },
+  "licks": {
+    "present": true,
+    "measuredAt": "2026-12-02T06:50:43.979Z",
+    "studies": 9,
+    "variants": 18,
+    "names": [
+      {
+        "id": "classic-major-thirds",
+        "name": "Major Thirds",
+        "variants": 2
+      },
+      {
+        "id": "classic-major-fourths",
+        "name": "Major Fourths",
+        "variants": 2
+      },
+      {
+        "id": "classic-major-fifths",
+        "name": "Major Fifths",
+        "variants": 2
+      },
+      {
+        "id": "classic-major-sixths",
+        "name": "Major Sixths",
+        "variants": 2
+      },
+      {
+        "id": "classic-dominant-seventh",
+        "name": "Dominant Seventh",
+        "variants": 2
+      },
+      {
+        "id": "classic-minor-leading-tone",
+        "name": "Minor Leading Tone",
+        "variants": 2
+      },
+      {
+        "id": "classic-bebop-resolution",
+        "name": "Bebop Resolution",
+        "variants": 2
+      },
+      {
+        "id": "classic-guide-tone-cadence",
+        "name": "Guide-Tone Cadence",
+        "variants": 2
+      },
+      {
+        "id": "classic-blue-third",
+        "name": "Blue Third",
+        "variants": 2
+      }
+    ],
+    "coldImportMs": {
+      "n": 3,
+      "min": 1.0906110000000027,
+      "median": 1.3490400000000022,
+      "max": 2.698399000000009,
+      "mean": 1.712683333333338
+    },
+    "retainedHeap": {
+      "n": 3,
+      "min": 117144,
+      "median": 117144,
+      "max": 372736,
+      "mean": 202341.33333333334
+    },
+    "file": {
+      "path": "js/licks/classic-vocabulary.js",
+      "bytes": 19614,
+      "mtimeMs": 1796192360578.744,
+      "raw": 19614,
+      "gzip": 4972,
+      "brotli": 4765,
+      "present": true
+    },
+    "coverageStudies": 9,
+    "coverageStale": false
+  }
+}
