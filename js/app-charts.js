@@ -3,7 +3,7 @@ import {
   findDefinitionVariant,
   groupChartApplications,
 } from "./application-harmony.js";
-import { chartGrid } from "./charts.js";
+import { chartGrid, chartTuneRow } from "./charts.js";
 import { transposeToneKey } from "./chord-tones.js";
 import { closeSheet } from "./dialogs.js";
 import { compactChordSymbol, fillMusicLabel } from "./engrave.js";
@@ -19,9 +19,28 @@ import {
 } from "./registry.js";
 import { moduleRoadNodes } from "./session.js";
 
-const SEGNO = "\u{1D10B}";
-const CODA = "\u{1D10C}";
-const FERMATA = "\u{1D110}";
+const MARK_PATHS = {
+  Segno: "M15.8 5.6c-1-4.2-9.1-3.4-8.7 1 .3 3.1 7.2 5 8.3 8.6 1.8 5.8-7 7.7-8.5 2.5M4 20 20 4M4.4 10h.2M19.4 14h.2",
+  Coda: "M12 4.7a7.3 7.3 0 1 1 0 14.6 7.3 7.3 0 1 1 0-14.6ZM12 1v22M1 12h22",
+  Fermata: "M2 15.5a10 10 0 0 1 20 0M11.6 15.5h.8",
+};
+
+function navigationMark(label) {
+  const mark = document.createElement("span");
+  mark.className = `ireal-mark ireal-${label.toLowerCase()}`;
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", label);
+  const ns = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(ns, "svg");
+  icon.setAttribute("class", "ireal-glyph");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", MARK_PATHS[label]);
+  icon.append(path);
+  mark.append(icon);
+  return mark;
+}
 
 function paintChordLabel(symbol, name) {
   const label = compactChordSymbol(name);
@@ -62,6 +81,7 @@ export function renderChartGrid(host, grid) {
       const cell = document.createElement("div");
       cell.className = "ireal-bar";
       cell.dataset.bar = String(bar.number);
+      if (bar.chords?.length >= 4) cell.classList.add("is-dense-bar");
       if (bar.doubleStart) cell.classList.add("is-double-start");
       if (bar.doubleEnd) cell.classList.add("is-double-end");
       if (bar.finalBar) cell.classList.add("is-final-bar");
@@ -78,40 +98,35 @@ export function renderChartGrid(host, grid) {
         cell.append(meter);
       }
       if (bar.timeSignature) activeMeter = bar.timeSignature;
-      if (bar.sectionLabel) {
-        const mark = document.createElement("span");
-        mark.className = "ireal-section";
-        mark.textContent = bar.sectionLabel;
-        cell.append(mark);
-      }
-      const marks = [];
-      if (bar.segno) marks.push(["ireal-segno", SEGNO]);
-      if (bar.coda) marks.push(["ireal-coda", CODA]);
-      if (bar.fermata) marks.push(["ireal-fermata", FERMATA]);
-      if (marks.length) {
-        const group = document.createElement("span");
-        group.className = "ireal-marks";
-        for (const [className, glyph] of marks) {
-          const mark = document.createElement("span");
-          mark.className = className;
-          mark.textContent = glyph;
-          group.append(mark);
+      if (bar.sectionLabel || bar.segno || bar.coda || bar.fermata) {
+        const marks = document.createElement("span");
+        marks.className = "ireal-marks";
+        if (bar.sectionLabel) {
+          const section = document.createElement("span");
+          section.className = "ireal-section";
+          section.textContent = bar.sectionLabel === "i" ? "Intro" : bar.sectionLabel;
+          marks.append(section);
         }
-        cell.append(group);
+        if (bar.segno) marks.append(navigationMark("Segno"));
+        if (bar.coda) marks.append(navigationMark("Coda"));
+        if (bar.fermata) marks.append(navigationMark("Fermata"));
+        cell.append(marks);
       }
+      const chords = document.createElement("div");
+      chords.className = "ireal-chords";
       if (bar.repeatStart) {
         cell.classList.add("has-repeat-start");
         const mark = document.createElement("span");
         mark.className = "ireal-repeat start";
         mark.textContent = "|:";
-        cell.append(mark);
+        chords.append(mark);
       }
       if (bar.repeatEnd) {
         cell.classList.add("has-repeat-end");
         const mark = document.createElement("span");
         mark.className = "ireal-repeat end";
         mark.textContent = ":|";
-        cell.append(mark);
+        chords.append(mark);
       }
       if (bar.navigation) {
         const nav = document.createElement("span");
@@ -119,16 +134,21 @@ export function renderChartGrid(host, grid) {
         nav.textContent = bar.navigation;
         cell.append(nav);
       }
-      const chords = document.createElement("div");
-      chords.className = "ireal-chords";
       for (const chord of bar.chords ?? []) {
         const symbol = document.createElement("span");
         symbol.className = "chord-symbol";
         symbol.dataset.chordIndex = String(chordIndex);
         chordIndex += 1;
         paintChordLabel(symbol, chord.name);
-        if (chord.alt?.name) appendAltLabel(symbol, chord.alt.name);
-        chords.append(symbol);
+        if (chord.alt?.name) {
+          const slot = document.createElement("span");
+          slot.className = "ireal-chord-slot";
+          slot.append(symbol);
+          appendAltLabel(slot, chord.alt.name);
+          chords.append(slot);
+        } else {
+          chords.append(symbol);
+        }
       }
       cell.append(chords);
       if (bar.alternates?.length) {
@@ -149,6 +169,8 @@ export function createChartsView({
   getRotationLicks,
   currentChart,
   chartConcertKey,
+  chartKeyLabel,
+  openChartKeyModal,
   isChartInRotation = () => true,
   addChartToRotation = () => {},
   keysByLesson,
@@ -306,18 +328,71 @@ export function createChartsView({
     return button;
   }
 
-  function chartPreviewCard(tune) {
+  let disclosure = {};
+  function syncScrollHints(grid) {
+    const wrap = grid?.parentElement;
+    if (!wrap) return;
+    wrap.classList.toggle("can-scroll-up", !grid.hidden && grid.scrollTop > 2);
+    wrap.classList.toggle("can-scroll-down", !grid.hidden && grid.scrollTop + grid.clientHeight < grid.scrollHeight - 2);
+  }
+  const gridObserver = typeof ResizeObserver === "function"
+    ? new ResizeObserver(entries => entries.forEach(({ target }) => syncScrollHints(target)))
+    : null;
+
+  function chartPreviewCard(tune, preview, concertKeyId, instrumentId) {
+    if (disclosure.tuneId !== tune.id || disclosure.preview !== preview) {
+      disclosure = { tuneId: tune.id, preview, expanded: preview };
+    }
+    const { composer, style } = chartTuneRow(tune);
     const card = document.createElement("div");
     card.className = "chart-preview-card";
+    const header = document.createElement("div");
+    header.className = "chart-preview-header";
+    const key = document.createElement("button");
+    key.type = "button";
+    key.className = "chart-preview-key";
+    const label = chartKeyLabel(tune);
+    fillMusicLabel(key, label);
+    key.setAttribute("aria-label", `Change chart key, ${label}`);
+    key.setAttribute("aria-haspopup", "dialog");
+    key.setAttribute("aria-controls", "chart-key-modal");
+    key.onclick = openChartKeyModal;
+    const meta = document.createElement("span");
+    meta.className = "chart-preview-meta";
+    meta.textContent = [composer, style].filter(Boolean).join(" · ");
+    meta.title = meta.textContent;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "chart-preview-toggle";
+    const wrap = document.createElement("div");
+    wrap.className = "chart-preview-grid-wrap";
     const gridHost = document.createElement("div");
+    wrap.append(gridHost);
+    gridHost.addEventListener("scroll", () => syncScrollHints(gridHost), { passive: true });
+    gridHost.id = "chart-preview-grid";
     gridHost.className = "ireal-grid";
     gridHost.dataset.testid = "chart-preview-grid";
-    const prefs = getPrefs();
-    renderChartGrid(gridHost, chartGrid(tune, {
-      concertKeyId: chartConcertKey(tune),
-      instrumentId: prefs.instrumentId ?? prefs.displayMode ?? "piano",
-    }));
-    card.append(gridHost);
+    gridHost.tabIndex = 0;
+    gridHost.setAttribute("role", "region");
+    gridHost.setAttribute("aria-label", `${tune.title} chart changes`);
+    toggle.setAttribute("aria-controls", gridHost.id);
+    function showGrid(expanded) {
+      disclosure.expanded = expanded;
+      gridHost.hidden = !expanded;
+      if (expanded && !gridHost.children.length) {
+        renderChartGrid(gridHost, chartGrid(tune, { concertKeyId, instrumentId }));
+      }
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.textContent = expanded ? "Hide chart" : "Show chart";
+      syncScrollHints(gridHost);
+    }
+    showGrid(disclosure.expanded);
+    toggle.onclick = () => {
+      showGrid(!disclosure.expanded);
+      requestAnimationFrame(paintPathTrail);
+    };
+    header.append(key, meta, toggle);
+    card.append(header, wrap);
     return card;
   }
 
@@ -360,9 +435,13 @@ export function createChartsView({
     const header = document.createElement("div");
     header.className = "module-header";
     if (previewing) header.append(chartRotationAddButton(tune));
-    header.append(moduleBanner({ ...parent, chart: true }));
+    header.append(moduleBanner({ ...parent, chart: true, preview: previewing }));
     block.append(header);
-    if (previewing) block.append(chartPreviewCard(tune));
+    const tree = document.getElementById("chart-tree");
+    const previousScroll = disclosure.tuneId === tune.id && disclosure.preview === previewing
+      ? tree.querySelector(".ireal-grid")?.scrollTop ?? 0
+      : 0;
+    block.append(chartPreviewCard(tune, previewing, chartConcertKeyId, prefs.instrumentId ?? prefs.displayMode ?? "piano"));
     const practice = document.createElement("section");
     practice.className = "lesson-section";
     const practiceHeading = document.createElement("h3");
@@ -418,7 +497,14 @@ export function createChartsView({
       integrate.append(empty);
     }
     block.append(practice, integrate);
-    document.getElementById("chart-tree").replaceChildren(block);
+    tree.replaceChildren(block);
+    const grid = tree.querySelector(".ireal-grid");
+    gridObserver?.disconnect();
+    if (grid) {
+      grid.scrollTop = previousScroll;
+      syncScrollHints(grid);
+      gridObserver?.observe(grid);
+    }
     requestAnimationFrame(paintPathTrail);
   }
 

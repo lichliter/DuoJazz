@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { chartScreenIsOpen, createChartsView, renderChartGrid } from "./app-charts.js";
-import { buildChartChordToneModule } from "./chord-tones.js";
+import { createHomeView } from "./app-home.js";
+import { chartKeyChoices } from "./charts.js";
+import { buildChartChordToneModule, transposeToneKey } from "./chord-tones.js";
+import { fillMusicLabel } from "./engrave.js";
 import { writtenSemitones } from "./instruments.js";
 import { setupLibraryPicker } from "./library-ui.js";
 import { displayKey, getKey } from "./music.js";
@@ -247,6 +250,11 @@ function installDom(extra = {}) {
       node.ownerDocument = document;
       return node;
     },
+    createElementNS: (namespaceURI, tag) => {
+      const node = document.createElement(tag);
+      node.namespaceURI = namespaceURI;
+      return node;
+    },
     createDocumentFragment: () => new Fragment(),
     getElementById: (id) => registry.get(id) ?? null,
     register: (node) => { if (node.id) registry.set(node.id, node); },
@@ -267,6 +275,7 @@ function installDom(extra = {}) {
   const list = mount("quick-view-list");
   const title = mount("quick-view-title", "h2");
   const status = mount("library-status", "p");
+  const count = mount("library-chart-count", "p");
   const search = mount("library-search", "input");
   const searchLabel = document.createElement("label");
   searchLabel.append(search);
@@ -280,7 +289,7 @@ function installDom(extra = {}) {
   lickTab.dataset.libraryTab = "licks";
   const chartTab = document.createElement("button");
   chartTab.dataset.libraryTab = "charts";
-  dialog.append(list, title, status, searchLabel, browse, rotationBack, toolbar, lickTab, chartTab);
+  dialog.append(list, title, status, count, searchLabel, browse, rotationBack, toolbar, lickTab, chartTab);
   mount("chart-tree");
   for (const [id, node] of Object.entries(extra)) {
     registry.set(id, node);
@@ -291,6 +300,7 @@ function installDom(extra = {}) {
   return {
     document,
     list,
+    count,
     dialog,
     search,
     observers,
@@ -341,7 +351,7 @@ test("renderChartGrid draws endings, meters, marks, barlines, and alternate chor
           },
         ] },
         { bars: [
-          { number: 5, timeSignature: "4/4", chords: [{ name: "F7" }, { name: "Bb7" }, { name: "Eb7" }, { name: "Ab7" }] },
+          { number: 5, timeSignature: "4/4", sectionLabel: "i", chords: [{ name: "F7" }, { name: "Bb7" }, { name: "Eb7" }, { name: "Ab7" }] },
         ] },
       ],
     });
@@ -357,12 +367,21 @@ test("renderChartGrid draws endings, meters, marks, barlines, and alternate chor
     assert.equal(bars[1].classList.contains("is-double-start"), true);
     assert.equal(bars[1].querySelector(".ireal-alt").textContent, "(G7)");
     assert.equal(bars[2].querySelector(".ireal-ending").textContent, "1.");
-    assert.equal(bars[2].querySelector(".ireal-segno").textContent, "\u{1D10B}");
+    for (const label of ["Segno", "Coda", "Fermata"]) {
+      const mark = host.querySelector(`.ireal-${label.toLowerCase()}`);
+      assert.equal(mark.getAttribute("aria-label"), label);
+      assert.equal(mark.getAttribute("role"), "img");
+      const svg = mark.querySelector("svg");
+      assert.equal(svg.namespaceURI, "http://www.w3.org/2000/svg");
+      assert.equal(svg.getAttribute("aria-hidden"), "true");
+      assert.ok(svg.querySelector("path").getAttribute("d"));
+    }
+    assert.equal(bars[4].querySelector(".ireal-section").textContent, "Intro");
+    assert.equal(bars[1].querySelector(".chord-symbol").textContent, "D−7");
+    assert.ok(bars[1].querySelector(".ireal-chord-slot").querySelector(".ireal-alt"));
     assert.equal(bars[2].querySelector(".ireal-nav").textContent, "D.S. al Coda");
     assert.equal(bars[3].querySelector(".ireal-ending").textContent, "2.");
     assert.equal(bars[3].querySelector(".ireal-meter").textContent, "3/4");
-    assert.equal(bars[3].querySelector(".ireal-coda").textContent, "\u{1D10C}");
-    assert.equal(bars[3].querySelector(".ireal-fermata").textContent, "\u{1D110}");
     assert.equal(bars[3].classList.contains("is-final-bar"), true);
     assert.equal(bars[3].classList.contains("is-double-end"), true);
     assert.equal(bars[3].classList.contains("has-repeat-end"), true);
@@ -370,14 +389,21 @@ test("renderChartGrid draws endings, meters, marks, barlines, and alternate chor
     assert.equal(bars[3].querySelector(".ireal-repeat").classList.contains("end"), true);
     assert.equal(bars[3].querySelector(".ireal-bar-alts").textContent, "(A−7)");
     assert.equal(bars[4].querySelector(".ireal-meter").textContent, "4/4");
+    assert.equal(bars[4].classList.contains("is-dense-bar"), true);
     assert.equal(bars[4].querySelectorAll(".chord-symbol").length, 4);
     const css = await readFile(new URL("../css/hig.css", import.meta.url), "utf8");
     assert.match(css, /\.chart-preview-card \.ireal-bar \{[^}]*min-height: 3\.6rem;/);
     assert.match(css, /\.chart-preview-card \.ireal-bar \{[^}]*padding: 1\.35rem 0\.45rem 0\.45rem;/);
-    assert.match(css, /\.ireal-bar\.has-repeat-start \.ireal-chords \{[^}]*padding-left: 0\.7rem;/);
-    assert.match(css, /\.ireal-bar\.has-repeat-end \.ireal-chords \{[^}]*padding-right: 0\.7rem;/);
-    assert.match(css, /\.ireal-repeat\.start \{[^}]*top: 1\.25rem;\s*left: 0\.2rem;/);
-    assert.match(css, /\.ireal-repeat\.end \{[^}]*top: 1\.25rem;\s*right: 0\.2rem;/);
+    assert.match(css, /\.ireal-bar\.has-repeat-start \.ireal-chords \{[^}]*padding-left: 1rem;/);
+    assert.match(css, /\.ireal-bar\.has-repeat-end \.ireal-chords \{[^}]*padding-right: 1rem;/);
+    assert.match(css, /\.ireal-repeat \{[^}]*top: 50%;\s*transform: translateY\(-50%\);/);
+    assert.match(css, /\.ireal-repeat\.start \{[^}]*left: 0;/);
+    assert.match(css, /\.ireal-repeat\.end \{[^}]*right: 0;/);
+    assert.match(css, /\.ireal-bar\.is-dense-bar \.ireal-chords \{[^}]*grid-template-columns: repeat\(2, minmax\(0, auto\)\);/);
+    assert.match(css, /\.ireal-bar\.is-double-start::before,\s*\.ireal-bar\.is-double-end:not\(\.is-final-bar\)::after \{[^}]*border-inline: 1px solid var\(--paper-ink\);/);
+    assert.match(css, /\.ireal-bar\.is-double-start,[^{]*\{[^}]*padding-left: 0\.55rem;/);
+    assert.match(css, /\.ireal-bar\.is-double-end:not\(\.is-final-bar\):has\(\+ \.is-double-start\)::after \{ display: none; \}/);
+    assert.match(css, /\.ireal-bar\.is-final-bar:not\(\.has-repeat-end\)[^}]*padding-right: 0\.65rem;/);
     assert.match(css, /\.ireal-ending \{[^}]*top: 0\.14rem;\s*left: 0\.22rem;/);
     assert.match(css, /\.ireal-meter \{[^}]*top: 0\.16rem;\s*right: 0\.25rem;/);
   } finally {
@@ -393,27 +419,28 @@ test("an empty rotation still opens when a chart is being previewed", () => {
   assert.equal(chartScreenIsOpen(null, charts, { id: "blue-bossa" }), true);
 });
 
-test("chart preview shows the changes and Add to My Rotation clears that preview", () => {
+test("chart preview and rotation share written metadata, key trigger, scroll hints, and a chart disclosure", () => {
   const dom = installDom();
   try {
     const tune = CHART_LIBRARY.find((chart) => chart.id === "blue-bossa");
     let enrolled = false;
+    let keyOpens = 0;
+    const prefs = { instrumentId: "trumpet" };
+    const chartConcertKey = () => "Ab";
+    const { chartKeyLabel } = extractApp(["chartKeyLabel"], { prefs, chartConcertKey, displayKey, getKey, writtenSemitones });
     const view = createChartsView({
-      getPrefs: () => ({ instrumentId: "piano" }),
+      getPrefs: () => prefs,
       getRotationLicks: () => [],
       currentChart: () => tune,
-      chartConcertKey: (chart) => chart.key,
+      chartConcertKey,
+      chartKeyLabel,
+      openChartKeyModal: () => { keyOpens += 1; },
       isChartInRotation: () => enrolled,
       addChartToRotation: () => { enrolled = true; },
       keysByLesson: () => ({}),
       startChartTones: () => {},
       startPracticeApplication: () => {},
-      moduleBanner: (module) => {
-        const banner = document.createElement("button");
-        banner.className = "module-banner";
-        banner.textContent = module.name;
-        return banner;
-      },
+      moduleBanner: createHomeView({}).moduleBanner,
       sleeveButton: (node) => {
         const button = document.createElement("button");
         button.className = "sleeve-node";
@@ -427,13 +454,52 @@ test("chart preview shows the changes and Add to My Rotation clears that preview
     const tree = document.getElementById("chart-tree");
     const add = tree.querySelector("[data-testid=\"add-chart-to-rotation\"]");
     assert.equal(add.textContent, "+Add to My Rotation");
-    assert.ok(tree.querySelector(".chart-preview-card").querySelector(".chord-symbol"));
+    assert.equal(tree.querySelector(".chord-symbol").textContent, "B♭−7");
+    assert.equal(tree.querySelector(".banner-kicker").textContent, "Preview");
+    const keyButton = tree.querySelector(".chart-preview-key");
+    assert.equal(keyButton.textContent, "B♭ minor");
+    assert.equal(keyButton.getAttribute("aria-haspopup"), "dialog");
+    assert.equal(keyButton.getAttribute("aria-controls"), "chart-key-modal");
+    assert.equal(keyButton.getAttribute("aria-label"), "Change chart key, B♭ minor");
+    keyButton.onclick();
+    assert.equal(keyOpens, 1);
+    assert.equal(tree.querySelector(".chart-preview-meta").textContent, "Kenny Dorham · bossa");
+    assert.equal(tree.querySelector(".chart-preview-toggle").textContent, "Hide chart");
+    const wrap = tree.querySelector(".chart-preview-grid-wrap");
+    const previewGrid = tree.querySelector(".ireal-grid");
+    previewGrid.clientHeight = 200;
+    previewGrid.scrollHeight = 520;
+    previewGrid.scrollTop = 0;
+    previewGrid.dispatchEvent({ type: "scroll" });
+    assert.equal(wrap.classList.contains("can-scroll-up"), false);
+    assert.equal(wrap.classList.contains("can-scroll-down"), true);
+    previewGrid.scrollTop = 120;
+    previewGrid.dispatchEvent({ type: "scroll" });
+    assert.equal(wrap.classList.contains("can-scroll-up"), true);
+    assert.equal(wrap.classList.contains("can-scroll-down"), true);
+    previewGrid.scrollTop = 320;
+    previewGrid.dispatchEvent({ type: "scroll" });
+    assert.equal(wrap.classList.contains("can-scroll-up"), true);
+    assert.equal(wrap.classList.contains("can-scroll-down"), false);
     assert.ok(tree.querySelector(".lesson-section"));
     add.dispatchEvent({ type: "click" });
     view.renderCharts();
     assert.equal(tree.querySelector("[data-testid=\"add-chart-to-rotation\"]"), null);
-    assert.equal(tree.querySelector(".chart-preview-card"), null);
-    assert.ok(tree.querySelector(".module-banner"));
+    assert.equal(tree.querySelector(".banner-kicker").textContent, "My Rotation");
+    const toggle = tree.querySelector(".chart-preview-toggle");
+    const grid = tree.querySelector(".ireal-grid");
+    assert.equal(toggle.getAttribute("aria-controls"), grid.id);
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(toggle.textContent, "Show chart");
+    assert.equal(grid.hidden, true);
+    assert.equal(grid.children.length, 0);
+    toggle.onclick();
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    assert.equal(grid.hidden, false);
+    assert.equal(grid.querySelector(".chord-symbol").textContent, "B♭−7");
+    assert.ok(tree.querySelector(".sleeve-node"));
+    toggle.onclick();
+    assert.equal(grid.hidden, true);
   } finally {
     dom.restore();
   }
@@ -514,11 +580,15 @@ test("browse charts stays windowed, searchable, and tappable before the full lis
     });
     dom.list.clientHeight = 640;
     picker.open("charts", { browse: true });
-    assert.equal(dom.list.textContent, "Loading charts…");
+    assert.equal(dom.count.hidden, false);
+    assert.equal(dom.count.textContent, "Loading charts…");
     assert.equal(dom.search.closest("label").hidden, false);
     release({ charts });
     await pending;
     for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    assert.equal(dom.count.textContent, "1,461 charts");
+    const css = await readFile(new URL("../css/hig.css", import.meta.url), "utf8");
+    assert.match(css, /#library-chart-count \{[^}]*\sheight: [\d.]+rem;/);
     const windowed = dom.list.querySelectorAll(".library-chart-row");
     assert.equal(dom.list.querySelector(".library-added-section"), null);
     assert.equal(dom.list.querySelectorAll(".library-chart-spacer").length, 2);
@@ -535,8 +605,12 @@ test("browse charts stays windowed, searchable, and tappable before the full lis
     assert.match(bottom.at(-1).textContent, /Tune 1460/);
     dom.list.scrollTop = 0;
 
+    dom.search.value = "composer";
+    dom.search.dispatchEvent({ type: "input" });
+    assert.equal(dom.count.textContent, "1,460 matches");
     dom.search.value = "shorter";
     dom.search.dispatchEvent({ type: "input" });
+    assert.equal(dom.count.textContent, "1 match");
     const found = dom.list.querySelector(".library-chart-open");
     assert.equal(found.getAttribute("aria-label"), "Preview Search Target");
     found.onclick();
@@ -577,7 +651,7 @@ test("browse charts keeps the dialog usable when the catalog cannot load", async
     picker.open("charts", { browse: true });
     for (let i = 0; i < 8; i += 1) await Promise.resolve();
     assert.equal(dom.dialog.open, true);
-    assert.match(dom.list.textContent, /Offline · showing saved charts/);
+    assert.equal(dom.count.textContent, "Offline · showing 2 saved charts");
     assert.match(dom.list.textContent, /Blue Bossa/);
     assert.match(dom.list.textContent, /Saved Waltz/);
     assert.equal(dom.search.closest("label").hidden, false);
@@ -655,7 +729,7 @@ test("browse charts retries a failed catalog load when browse is opened again", 
     picker.open("charts", { browse: true });
     for (let i = 0; i < 8; i += 1) await Promise.resolve();
     assert.equal(calls, 1);
-    assert.match(dom.list.textContent, /Offline · showing saved charts/);
+    assert.equal(dom.count.textContent, "Offline · showing 1 saved chart");
     picker.open("charts", { browse: true });
     for (let i = 0; i < 8; i += 1) await Promise.resolve();
     assert.equal(calls, 2);
@@ -985,6 +1059,103 @@ test("explore licks still separates added licks from the available list", () => 
     assert.equal(added.hidden, false);
     assert.match(added.textContent, /Beta Lick/);
     assert.match(dom.list.textContent, /Alpha Lick/);
+  } finally {
+    dom.restore();
+  }
+});
+
+test("openChartKeyModal transposes and resets charts directly from the Charts screen", () => {
+  const dom = installDom();
+  try {
+    const chart = CHART_LIBRARY.find((item) => item.id === "blue-bossa");
+    const chartKeyOptions = dom.document.createElement("div");
+    const chartKeyReset = dom.document.createElement("button");
+    const chartKeyModal = dom.document.createElement("dialog");
+    const chartsScreen = dom.document.createElement("section");
+    chartsScreen.hidden = false;
+    let savedKey = chart.key;
+    let renders = 0;
+    let closes = 0;
+    const context = extractApp(["openChartKeyModal"], {
+      document: dom.document,
+      session: null,
+      els: {
+        charts: chartsScreen,
+        chartKeyOptions,
+        chartKeyReset,
+        chartKeyModal,
+      },
+      nav: { tune: chart.id },
+      CHART_LIBRARY: [chart],
+      prefs: { instrumentId: "piano" },
+      chartScreenIsOpen,
+      rotationChart: () => null,
+      currentChart: () => chart,
+      chartConcertKey: () => savedKey,
+      saveChartConcertKey: (_c, keyId) => { savedKey = keyId; },
+      chartKeyChoices,
+      fillMusicLabel,
+      getKey,
+      transposeToneKey,
+      closeSheet: (dialog) => { closes += 1; dialog.close(); },
+      render: () => { renders += 1; },
+    });
+
+    context.openChartKeyModal();
+    assert.equal(chartKeyModal.open, true);
+    assert.equal(chartKeyReset.disabled, true);
+    const chips = chartKeyOptions.querySelectorAll(".chip");
+    assert.equal(chips.length, 12);
+    const active = chips.find((chip) => chip.getAttribute("aria-pressed") === "true");
+    assert.equal(active.textContent, "Cm");
+
+    const dmChip = chips.find((chip) => chip.textContent === "Dm");
+    dmChip.dispatchEvent({ type: "click" });
+    assert.equal(savedKey, "D");
+    assert.equal(renders, 1);
+    assert.equal(closes, 1);
+    assert.equal(chartKeyModal.open, false);
+
+    context.openChartKeyModal();
+    assert.equal(chartKeyReset.disabled, false);
+    chartKeyReset.onclick();
+    assert.equal(getKey(savedKey).pc, getKey(chart.key).pc);
+    assert.equal(renders, 2);
+    assert.equal(closes, 2);
+  } finally {
+    dom.restore();
+  }
+});
+
+test("browse charts labels enrolled rows Open and unenrolled rows Preview", async () => {
+  const dom = installDom();
+  try {
+    const picker = setupLibraryPicker({
+      modules: [{ id: "chord-tones", name: "Chord Tones" }],
+      charts: [
+        { id: "blue-bossa", title: "Blue Bossa", composer: "Kenny Dorham" },
+        { id: "all-blues", title: "All Blues", composer: "Miles Davis" },
+      ],
+      loadBrowseCharts: async () => ({
+        charts: [
+          { id: "blue-bossa", title: "Blue Bossa", composer: "Kenny Dorham" },
+          { id: "all-blues", title: "All Blues", composer: "Miles Davis" },
+        ],
+      }),
+      getRotation: () => ["blue-bossa"],
+      getProgress: () => ({}),
+      onEnrollment: () => {},
+      onPick: () => {},
+      currentId: () => "blue-bossa",
+      chartKeyLabel: () => "C minor",
+      engravePreview: async () => {},
+      previewAudio: libraryAudio(),
+    });
+    picker.open("charts", { browse: true });
+    for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    const buttons = dom.list.querySelectorAll(".library-chart-open");
+    assert.equal(buttons[0].getAttribute("aria-label"), "Open Blue Bossa");
+    assert.equal(buttons[1].getAttribute("aria-label"), "Preview All Blues");
   } finally {
     dom.restore();
   }

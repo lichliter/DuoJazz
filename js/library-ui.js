@@ -35,6 +35,7 @@ export function setupLibraryPicker({
   const list = document.getElementById('quick-view-list');
   const title = document.getElementById('quick-view-title');
   const status = document.getElementById('library-status');
+  const count = document.getElementById('library-chart-count');
   const search = document.getElementById('library-search');
   const browseButton = document.getElementById('library-browse');
   const backButton = document.getElementById('library-back');
@@ -136,7 +137,7 @@ export function setupLibraryPicker({
 
   function paintChartWindow() {
     if (!chartBrowse) return;
-    const { matches, progress, offline } = chartBrowse;
+    const { matches, progress } = chartBrowse;
     const [start, end] = chartWindowBounds(matches.length);
     if (chartBrowse.start === start && chartBrowse.end === end && list.querySelector('.library-chart-row')) return;
     chartBrowse.start = start;
@@ -152,10 +153,7 @@ export function setupLibraryPicker({
       progress[item.id],
       null,
     ));
-    const nodes = [];
-    if (offline) nodes.push(element('p', 'help library-browse-status', 'Offline · showing saved charts'));
-    nodes.push(top, ...rows, bottom);
-    list.replaceChildren(...nodes);
+    list.replaceChildren(top, ...rows, bottom);
     if (!focusLabel) return;
     const next = [...list.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === focusLabel);
     next?.focus();
@@ -171,7 +169,7 @@ export function setupLibraryPicker({
   }
 
   function renderVirtualCharts(matches, progress) {
-    chartBrowse = { matches, progress, offline: browseState === 'offline', start: -1, end: -1 };
+    chartBrowse = { matches, progress, start: -1, end: -1 };
     if (!chartScrollListening) {
       list.addEventListener('scroll', onChartListScroll);
       chartScrollListening = true;
@@ -188,7 +186,6 @@ export function setupLibraryPicker({
       if (dialog.open && browsing && type === 'charts') render();
     }).catch(() => {
       browseState = 'offline';
-      status.textContent = 'Offline · showing saved charts';
       if (dialog.open && browsing && type === 'charts') render();
     });
   }
@@ -421,9 +418,12 @@ export function setupLibraryPicker({
     for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.libraryTab === type));
     search.closest('label').hidden = !browsing;
     search.placeholder = type === 'licks' ? 'Search licks' : 'Search charts';
-    if (browsing && type === 'charts' && browseState === 'idle') requestBrowseCharts();
-    if (browsing && type === 'charts' && browseState === 'loading') {
-      list.replaceChildren(element('p', 'help library-browse-status', 'Loading charts…'));
+    const browsingCharts = browsing && type === 'charts';
+    count.hidden = !browsingCharts;
+    if (browsingCharts && browseState === 'idle') requestBrowseCharts();
+    if (browsingCharts && browseState === 'loading') {
+      count.textContent = 'Loading charts…';
+      list.replaceChildren();
       return;
     }
 
@@ -453,17 +453,16 @@ export function setupLibraryPicker({
           : [item.name ?? item.title, item.composer].some(text => text?.toLocaleLowerCase().includes(query))
       ))
       : rotation.map(id => source.find(item => item.id === id)).filter(Boolean);
-    if (browsing && type === 'charts' && browseState === 'offline') {
-      status.textContent = 'Offline · showing saved charts';
+    if (browsingCharts) {
+      const total = matches.length.toLocaleString('en-US');
+      const offline = browseState === 'offline';
+      const noun = query ? (matches.length === 1 ? 'match' : 'matches') : (matches.length === 1 ? 'chart' : 'charts');
+      const prefix = offline ? (query ? 'Offline · ' : 'Offline · showing ') : '';
+      count.textContent = `${prefix}${total} ${offline && !query ? 'saved ' : ''}${noun}`;
     }
     if (!matches.length) {
-      const empty = element('p', 'help library-empty', browsing ? 'No matches. Try another search.' : 'What tunes are you working on?');
-      if (browsing && type === 'charts' && browseState === 'offline') {
-        list.replaceChildren(element('p', 'help library-browse-status', 'Offline · showing saved charts'), empty);
-      } else {
-        list.replaceChildren(empty);
-      }
-    } else if (browsing && type === 'charts') {
+      list.replaceChildren(element('p', 'help library-empty', browsing ? 'No matches. Try another search.' : 'What tunes are you working on?'));
+    } else if (browsingCharts) {
       renderVirtualCharts(matches, progress);
     } else if (browsing) {
       const addedSection = element('section', 'library-added-section');

@@ -2441,26 +2441,38 @@ function renderSessionChartKey() {
 }
 
 function openChartKeyModal() {
-  if (session?.screen !== "session") return;
-  const lesson = lessonById(session.lessonId);
-  const chart = chartById(lesson.chartId);
+  const inSession = session?.screen === "session";
+  if (!inSession && (els.charts.hidden || !chartScreenIsOpen(nav.tune, CHART_LIBRARY, rotationChart()))) return;
+  const lesson = inSession ? lessonById(session.lessonId) : null;
+  const chart = inSession ? chartById(lesson.chartId) : currentChart();
   if (!chart) return;
-  halt();
-  resetPitchTake();
-  render();
-  const current = sessionChartConcertKey(chart, lesson);
-  els.chartKeyOptions.replaceChildren(...chartKeyChoices(chart.keyQuality, session.instrumentId).map(({ id, label }) => {
+  if (inSession) {
+    halt();
+    resetPitchTake();
+    render();
+  }
+  const current = inSession ? sessionChartConcertKey(chart, lesson) : chartConcertKey(chart);
+  const instrumentId = inSession ? session.instrumentId : prefs.instrumentId ?? prefs.displayMode ?? "piano";
+  function selectKey(keyId) {
+    if (els.chartKeyModal.dataset.closing) return;
+    if (inSession) return applySessionChartKey(chart, keyId);
+    if (els.charts.hidden || currentChart().id !== chart.id) return;
+    saveChartConcertKey(chart, keyId);
+    render();
+    closeSheet(els.chartKeyModal);
+  }
+  els.chartKeyOptions.replaceChildren(...chartKeyChoices(chart.keyQuality, instrumentId).map(({ id, label }) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "chip";
     fillMusicLabel(button, label);
-    button.setAttribute("aria-pressed", String(id === current));
-    button.addEventListener("click", () => applySessionChartKey(chart, id));
+    button.setAttribute("aria-pressed", String(getKey(id).pc === getKey(current).pc));
+    button.addEventListener("click", () => selectKey(id));
     return button;
   }));
   els.chartKeyReset.disabled = getKey(current).pc === getKey(chart.key).pc
-    && getKey(chartConcertKey(chart)).pc === getKey(chart.key).pc;
-  els.chartKeyReset.onclick = () => applySessionChartKey(chart, transposeToneKey(chart.key, 0));
+    && (!inSession || getKey(chartConcertKey(chart)).pc === getKey(chart.key).pc);
+  els.chartKeyReset.onclick = () => selectKey(transposeToneKey(chart.key, 0));
   els.chartKeyModal.showModal();
   els.chartKeyOptions.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
 }
@@ -2568,6 +2580,8 @@ const { openChartApplications, renderCharts } = createChartsView({
   getRotationLicks: () => lickRotation,
   currentChart,
   chartConcertKey,
+  chartKeyLabel,
+  openChartKeyModal,
   isChartInRotation,
   addChartToRotation,
   keysByLesson,
@@ -3224,7 +3238,9 @@ els.tempoDown?.addEventListener("click", () => applyTempoDelta(-4));
 els.tempoUp?.addEventListener("click", () => applyTempoDelta(4));
 els.sessionChartKey.addEventListener("click", openChartKeyModal);
 els.chartKeyModal.addEventListener("close", () => {
-  if (!els.shell.hidden && session?.screen === "session") els.sessionChartKey.focus({ preventScroll: true });
+  if (els.shell.hidden) return;
+  if (session?.screen === "session") els.sessionChartKey.focus({ preventScroll: true });
+  else if (!els.charts.hidden) els.charts.querySelector(".chart-preview-key")?.focus({ preventScroll: true });
 });
 els.sessionTempoDown?.addEventListener("click", () => {
   if (!session) return;

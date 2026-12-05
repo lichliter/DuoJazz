@@ -27,12 +27,12 @@ export function createHomeView({
     section.dataset.testid = `module-banner-${module.id}`;
     section.setAttribute("aria-haspopup", "dialog");
     section.setAttribute("aria-controls", "quick-view");
-    section.setAttribute("aria-label", `My Rotation. ${module.name}`);
+    section.setAttribute("aria-label", module.preview ? `Preview. ${module.name}. Open My Rotation` : `My Rotation. ${module.name}`);
     const copy = document.createElement("div");
     copy.className = "banner-copy";
     const kicker = document.createElement("p");
     kicker.className = "banner-kicker";
-    kicker.textContent = "My Rotation";
+    kicker.textContent = module.preview ? "Preview" : "My Rotation";
     const title = document.createElement("h2");
     title.textContent = module.name;
     copy.append(kicker, title);
