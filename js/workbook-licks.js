@@ -353,7 +353,7 @@ const SPECS = [
     keyQuality: "major",
     octave: -1,
     bars: 1,
-    formBars: [bar([chord(0, "major7")])],
+    formBars: [bar([chord(5, "major7")])],
     elements: [N(0), N(2), N(4), N(7), N(4), N(5), N(9), N(12)],
     showLickReference: true,
   },

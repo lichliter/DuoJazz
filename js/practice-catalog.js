@@ -116,10 +116,7 @@ function exampleQuality(definition, variant, event) {
   return QUALITY.dominant;
 }
 
-function exampleForm(id, definition, variant, keyQuality) {
-  const events = variant.pattern.map((item) => ({ ...item }));
-  const total = events.reduce((sum, event) => sum + event.beats, 0);
-  if (total < 32) events.push({ ...events.at(-1), beats: 32 - total });
+function barsFromPatternEvents(events, definition, variant) {
   const bars = [];
   let beat = 0;
   for (const event of events) {
@@ -132,8 +129,55 @@ function exampleForm(id, definition, variant, keyQuality) {
       remaining -= duration;
     }
   }
+  return bars;
+}
+
+function exampleForm(id, definition, variant, keyQuality) {
+  const events = variant.pattern.map((item) => ({ ...item }));
+  const total = events.reduce((sum, event) => sum + event.beats, 0);
+  if (total < 32) events.push({ ...events.at(-1), beats: 32 - total });
+  const bars = barsFromPatternEvents(events, definition, variant);
   const title = definition.exampleTitle ?? "Workbook example";
   return { id, title, shortTitle: title, source: definition.source ?? `Essential Jazz Vocabulary Workbook, p. ${variant.page ?? definition.page}. ${definition.note}`.trim(), keyQuality, bars };
+}
+
+/** Same rhythm as the learned lick, transposed by a constant interval. */
+function lickReferenceMatch(lick, variant) {
+  const lickElements = lick?.elements ?? [];
+  const variantElements = variant?.elements ?? [];
+  const none = { showLickReference: false, lickReferenceOffset: 0 };
+  if (!lickElements.length || lickElements.length !== variantElements.length) return none;
+  const lickNotes = [];
+  const variantNotes = [];
+  for (let index = 0; index < lickElements.length; index += 1) {
+    const left = lickElements[index];
+    const right = variantElements[index];
+    if (left.type !== right.type || !near(left.beats, right.beats) || (left.tuplet ?? null) !== (right.tuplet ?? null)) {
+      return none;
+    }
+    if (left.type === "note") {
+      lickNotes.push(left);
+      variantNotes.push(right);
+    }
+  }
+  if (!lickNotes.length) return none;
+  const delta = variantNotes[0].interval - lickNotes[0].interval;
+  if (!variantNotes.every((note, noteIndex) => note.interval - lickNotes[noteIndex].interval === delta)) return none;
+  return { showLickReference: true, lickReferenceOffset: pc(delta) };
+}
+
+/** Phrase-length harmony for a fixed-key Apply drill. Not padded out to 32 beats. */
+function drillForm(id, definition, variant, keyQuality) {
+  const patternBeats = variant.pattern.reduce((sum, event) => sum + event.beats, 0);
+  const totalBeats = Math.max(4, Math.ceil(Math.max(patternBeats, variantSoundEnd(variant)) / 4) * 4);
+  const events = variant.pattern.map((item) => ({ ...item }));
+  if (patternBeats < totalBeats && events.length) {
+    const last = events.at(-1);
+    events[events.length - 1] = { ...last, beats: last.beats + (totalBeats - patternBeats) };
+  }
+  const bars = barsFromPatternEvents(events, definition, variant);
+  const title = definition.label;
+  return { id, title, shortTitle: title, source: definition.source ?? definition.description ?? title, keyQuality, bars };
 }
 
 export function buildPracticeCatalog({ modules, tunes, licks, fragments, applicationById, formById, additionalDefinitions = [] }) {
@@ -190,6 +234,13 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
   const groups = [];
   const applications = [];
   const lessons = [];
+  const applyForms = {};
+  const applyApplications = [];
+  const applyLessons = [];
+  const groupsPerLick = new Map();
+  for (const definition of definitions) {
+    groupsPerLick.set(definition.lickId, (groupsPerLick.get(definition.lickId) ?? 0) + 1);
+  }
   for (const definition of definitions) {
     const module = modulesById.get(definition.lickId);
     const lick = licksById.get(definition.lickId);
@@ -200,13 +251,13 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
     const sleeve = ["oxblood", "amber", "teal"][groupCount % 3];
     group.sleeve = sleeve;
     const seenChoiceKeys = new Set();
-    const learnedPitches = lick.elements.filter((element) => element.type === "note").map((note) => note.interval);
-    const register = (id, form, spots, key, chart, variant, showLickReference) => {
+    const register = (id, form, spots, key, chart, variant, reference) => {
       applications.push({
         id, lickId: module.id, formId: form.id, label: definition.label,
         cellTonicInterval: spots[0].anchorInterval, phraseStartBar: spots[0].bar,
         spots, leadIn: [], resolve: [], copyKind: "place",
-        showLickReference,
+        showLickReference: reference.showLickReference,
+        lickReferenceOffset: reference.lickReferenceOffset,
         workbookApplicationId: group.id, workbookVariantId: variant.id,
       });
       const offset = form.excerptStartBar ?? 1;
@@ -224,12 +275,11 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
     };
     const moduleSources = sourcesByModule.get(module.id) ?? [];
     for (const [index, variant] of definition.variants.entries()) {
-      const pitches = variant.elements.filter((element) => element.type === "note").map((note) => note.interval);
-      const showLickReference = pitches.length > 0 && pitches.every((pitch, i) => pitch === learnedPitches[i]);
+      const reference = lickReferenceMatch(lick, variant);
       const exampleId = `${prefix}-example-${variant.id}`;
       const form = exampleForm(`${exampleId}-form`, definition, variant, lick.keyQuality);
       forms[form.id] = form;
-      register(exampleId, form, [{ bar: 1, beatOffset: 0, anchorInterval: 0, fragment: "full", elements: variant.elements, pickupBeats: variant.pickupBeats, pickup: variant.pickupBeats > 0, variantId: variant.id }], lick.defaultKeyId, null, variant, showLickReference);
+      register(exampleId, form, [{ bar: 1, beatOffset: 0, anchorInterval: 0, fragment: "full", elements: variant.elements, pickupBeats: variant.pickupBeats, pickup: variant.pickupBeats > 0, variantId: variant.id }], lick.defaultKeyId, null, variant, reference);
       group.variants.push({
         id: variant.id,
         label: variant.label,
@@ -247,7 +297,7 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
         if (!spots.length) return;
         seenChoiceKeys.add(choiceKey);
         const id = `${prefix}-${source.chart.id}${index ? `--${variant.id}` : ""}`;
-        group.choices.push(register(id, source.form, spots, source.key, source.chart, variant, showLickReference));
+        group.choices.push(register(id, source.form, spots, source.key, source.chart, variant, reference));
       };
       for (const source of moduleSources) visitSource(source);
       for (const source of sources) {
@@ -255,9 +305,73 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
       }
     }
     group.exampleLessonId = group.variants[0].exampleLessonId;
+    if ((groupsPerLick.get(definition.lickId) ?? 0) >= 2 && definition.variants[0]) {
+      const variant = definition.variants[0];
+      const reference = lickReferenceMatch(lick, variant);
+      const applyAppId = `apply-${module.id}-${definition.id}`;
+      const form = drillForm(`${applyAppId}-form`, definition, variant, lick.keyQuality);
+      applyForms[form.id] = form;
+      applyApplications.push({
+        id: applyAppId,
+        lickId: module.id,
+        formId: form.id,
+        label: definition.label,
+        copyKind: "learn",
+        applyLesson: true,
+        cellTonicInterval: 0,
+        phraseStartBar: 1,
+        leadIn: [],
+        resolve: [],
+        learnBeats: form.bars.length * 4,
+        pickupBeats: variant.pickupBeats ?? 0,
+        showLickReference: reference.showLickReference,
+        lickReferenceOffset: reference.lickReferenceOffset,
+        workbookApplicationId: group.id,
+        workbookVariantId: variant.id,
+        spots: [{
+          bar: 1,
+          beatOffset: 0,
+          anchorInterval: 0,
+          fragment: "full",
+          elements: variant.elements,
+          pickupBeats: variant.pickupBeats ?? 0,
+          pickup: (variant.pickupBeats ?? 0) > 0,
+          variantId: variant.id,
+        }],
+      });
+      const learnId = `${applyAppId}-learn`;
+      applyLessons.push({
+        id: learnId,
+        kind: "learn",
+        applicationId: applyAppId,
+        applyLesson: true,
+        applyApplicationId: group.id,
+        group: "apply-ideas",
+        title: definition.label,
+        coverTitle: definition.label,
+        context: definition.label,
+        summary: definition.description,
+        defaultKeyId: lick.defaultKeyId,
+        moduleId: module.id,
+        moduleName: module.name,
+        moduleNumber: module.number,
+        sleeve: "amber",
+      });
+      group.applyLearnLessonId = learnId;
+    }
     groups.push(group);
   }
-  return { charts: charts.sort((a, b) => a.title.localeCompare(b.title)), groups, applications, lessons, forms, definitions };
+  return {
+    charts: charts.sort((a, b) => a.title.localeCompare(b.title)),
+    groups,
+    applications,
+    lessons,
+    forms,
+    definitions,
+    applyForms,
+    applyApplications,
+    applyLessons,
+  };
 }
 
 export function chartChoices(group, selectedIds, variantId = group.variants?.[0]?.id) {
@@ -391,14 +505,12 @@ export async function matchChartPracticeChoices(chart, { groups = [], licks = []
     if (!module || !group.variants?.length) continue;
     const definitionId = group.definitionId ?? group.id.slice(String(group.moduleId).length + 1);
     const lick = licksById.get(group.lickId ?? module.id);
-    const learnedPitches = lick?.elements?.filter((element) => element.type === "note").map((note) => note.interval) ?? [];
     const choices = [];
     group.variants.forEach((variant, index) => {
       if (!variant?.pattern?.length || !variant.elements) return;
       const audit = auditVariant(form, variant);
       if (!audit.matches?.length) return;
-      const pitches = variant.elements.filter((element) => element.type === "note").map((note) => note.interval);
-      const showLickReference = pitches.length > 0 && pitches.every((pitch, i) => pitch === learnedPitches[i]);
+      const reference = lick ? lickReferenceMatch(lick, variant) : { showLickReference: false, lickReferenceOffset: 0 };
       const pickupBeats = variant.pickupBeats ?? 0;
       const spots = audit.matches.map((spot) => ({
         bar: spot.bar,
@@ -416,7 +528,8 @@ export async function matchChartPracticeChoices(chart, { groups = [], licks = []
         id, lickId: module.id, formId: form.id, label: group.label,
         cellTonicInterval: spots[0].anchorInterval, phraseStartBar: spots[0].bar,
         spots, leadIn: [], resolve: [], copyKind: "place",
-        showLickReference,
+        showLickReference: reference.showLickReference,
+        lickReferenceOffset: reference.lickReferenceOffset,
         workbookApplicationId: group.id, workbookVariantId: variant.id,
       });
       const offset = form.excerptStartBar ?? 1;

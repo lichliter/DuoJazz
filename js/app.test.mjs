@@ -7,7 +7,7 @@ import * as medals from "./medals.js";
 import * as followers from "./follow.js";
 import { chartPassFeedback, expectedNotesFor, hzFromMidi, synthTrack } from "./grade.js";
 import { PitchMonitor, micCopy } from "./pitch.js";
-import { getKey, phraseSpanBars } from "./music.js";
+import { displayKey, getKey, phraseSpanBars } from "./music.js";
 import { instrumentOrDefault } from "./instruments.js";
 import { notationLayout } from "./lesson.js";
 import {
@@ -21,11 +21,15 @@ import {
   rapidFireButton,
   rapidMicStep,
   shouldRecordMastery,
+  skipAhead,
 } from "./rapid.js";
 import { parseTabState } from "./tabs.js";
 import { storageWarning, writeStoredJson } from "./storage.js";
-import { applicationById, CHART_LIBRARY } from "./registry.js";
+import { applicationById, chartById, CHART_LIBRARY, lickById, PRACTICE_CATALOG } from "./registry.js";
 import { sessionVinylTier } from "./app-wrapup.js";
+import { createHomeView } from "./app-home.js";
+import { chartKeyChoices } from "./charts.js";
+import { fillMusicLabel } from "./engrave.js";
 
 const source = await readFile(new URL("./app.js", import.meta.url), "utf8");
 const noop = () => {};
@@ -46,6 +50,8 @@ function appContext(names, overrides = {}) {
     writeStoredJson,
     cloudSettings: { userId: null },
     unsavedChartKeys: new Map(),
+    unsavedApplyKeys: new Map(),
+    PRACTICE_CATALOG,
     enrollFromProgress: noop,
     structuredClone,
     savedPrefs: sessions.defaultPrefs(),
@@ -239,7 +245,7 @@ test("the first graded lick pass enrolls a guest after migration, and removal su
 });
 
 test("failed preference writes do not prevent starting lessons", () => {
-  const context = appContext(["persist", "rememberModule", "renderStorageNotice", "clearMasteryPreview", "startLesson"], {
+  const context = appContext(["persist", "rememberModule", "renderStorageNotice", "clearMasteryPreview", "startLesson", "melodyRegisterOwnerId"], {
     selectedModuleId: "cmar",
     screenName: () => "home",
     saveTabScroll: noop,
@@ -545,7 +551,7 @@ test("shortcuts are inactive outside sessions and ignore modified or repeated ke
 test("closing a lesson restores the module page scroll position", () => {
   const window = { scrollY: 620, scrollTo({ top }) { this.scrollY = top; } };
   const context = appContext([
-    "saveTabScroll", "restoreTabScroll", "startLesson", "exitSession",
+    "saveTabScroll", "restoreTabScroll", "startLesson", "melodyRegisterOwnerId", "exitSession",
   ], {
     window,
     nav: { tab: "home" },
@@ -591,7 +597,7 @@ test('delayed playback completion cannot reopen a session after leaving or switc
 
 test("Learn lessons honor cycle preferences, selected keys, and deep-link cycle overrides", () => {
   const custom = { ...sessions.defaultPrefs(), keyMode: "chromatic", startKeyId: "C", allKeys: false, selectedKeyIds: ["C", "F", "Bb"] };
-  const context = appContext(["persist", "rememberModule", "renderStorageNotice", "clearMasteryPreview", "startLesson", "applyDeepLink"], {
+  const context = appContext(["persist", "rememberModule", "renderStorageNotice", "clearMasteryPreview", "startLesson", "melodyRegisterOwnerId", "applyDeepLink"], {
     prefs: custom,
     selectedModuleId: "cmar",
     screenName: () => "home",
@@ -624,6 +630,7 @@ test("practice screen tempo controls save per-lick overrides without altering th
     "renderStorageNotice",
     "clearMasteryPreview",
     "startLesson",
+    "melodyRegisterOwnerId",
     "renderTempoModal",
     "applySessionTempo",
     "commitSessionTempoInput",
@@ -1460,4 +1467,597 @@ test("grade-slot status messages stay mutually exclusive by priority", () => {
   assert.equal(gradeLine.hidden, true);
   assert.equal(meter.hidden, false);
   assert.equal(meter.dataset.kind, "notice");
+});
+
+function makeEl(tag) {
+  const el = {
+    tagName: String(tag).toUpperCase(),
+    id: "",
+    hidden: false,
+    disabled: false,
+    open: false,
+    type: "",
+    className: "",
+    textContent: "",
+    childNodes: [],
+    parentElement: null,
+    attributes: new Map(),
+    listeners: new Map(),
+    onclick: null,
+  };
+  el.dataset = new Proxy({}, {
+    set(target, key, value) {
+      target[key] = String(value);
+      const attr = `data-${String(key).replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+      el.attributes.set(attr, String(value));
+      return true;
+    },
+    get: (target, key) => target[key],
+  });
+  el.classList = {
+    add(...names) { for (const name of names) if (name) el.className = `${el.className} ${name}`.trim(); },
+    remove() {},
+    toggle(name, force) {
+      const on = force ?? !el.className.split(/\s+/).includes(name);
+      return on;
+    },
+    contains: (name) => el.className.split(/\s+/).includes(name),
+  };
+  el.setAttribute = (name, value) => {
+    el.attributes.set(name, String(value));
+    if (name === "id") el.id = String(value);
+  };
+  el.getAttribute = (name) => (el.attributes.has(name) ? el.attributes.get(name) : null);
+  el.append = (...nodes) => {
+    for (const node of nodes) {
+      if (node == null) continue;
+      node.parentElement = el;
+      el.childNodes.push(node);
+    }
+  };
+  el.replaceChildren = (...nodes) => {
+    el.childNodes = [];
+    el.append(...nodes);
+  };
+  el.addEventListener = (type, fn) => {
+    const list = el.listeners.get(type) ?? [];
+    list.push(fn);
+    el.listeners.set(type, list);
+  };
+  el.querySelector = (selector) => walkEls(el, selector)[0] ?? null;
+  el.querySelectorAll = (selector) => walkEls(el, selector);
+  el.closest = () => null;
+  el.showModal = () => { el.open = true; };
+  el.focus = () => {};
+  return el;
+}
+
+function matchesEl(el, selector) {
+  if (selector.startsWith("#")) return el.id === selector.slice(1);
+  if (selector.startsWith(".")) return String(el.className ?? "").split(/\s+/).includes(selector.slice(1));
+  if (selector.startsWith("[") && selector.endsWith("]")) {
+    const body = selector.slice(1, -1);
+    const eq = body.indexOf("=");
+    if (eq < 0) return el.attributes.has(body);
+    const name = body.slice(0, eq);
+    let value = body.slice(eq + 1);
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    return el.attributes.get(name) === value;
+  }
+  return String(el.tagName).toLowerCase() === selector.toLowerCase();
+}
+
+function walkEls(root, selector, found = []) {
+  for (const child of root.childNodes ?? []) {
+    if (matchesEl(child, selector)) found.push(child);
+    walkEls(child, selector, found);
+  }
+  return found;
+}
+
+function withDocument(run) {
+  const previous = {
+    document: globalThis.document,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+  };
+  globalThis.document = { createElement: (tag) => makeEl(tag), querySelectorAll: () => [] };
+  globalThis.requestAnimationFrame = () => 0;
+  try {
+    return run();
+  } finally {
+    globalThis.document = previous.document;
+    globalThis.requestAnimationFrame = previous.requestAnimationFrame;
+  }
+}
+
+function labelEl(id) {
+  return {
+    id,
+    hidden: false,
+    textContent: "",
+    classList: { toggle() {}, contains() { return false; }, add() {}, remove() {} },
+    closest() { return null; },
+    setAttribute() {},
+    getAttribute() { return null; },
+  };
+}
+
+test("an Apply deep link opens the idea sequence in the requested key", () => {
+  const keyFace = labelEl("");
+  const sessionChartKey = {
+    id: "session-chart-key",
+    hidden: true,
+    firstElementChild: keyFace,
+    setAttribute() {},
+  };
+  const sessionTitle = labelEl("session-title");
+  const keyCycle = {
+    id: "key-cycle",
+    hidden: true,
+    children: [],
+    setAttribute() {},
+    replaceChildren(...nodes) { this.children = nodes; },
+  };
+  const context = appContext([
+    "applyDeepLink",
+    "buildApplySequence",
+    "applyRegisterOwnerId",
+    "renderSessionChrome",
+    "renderKeyCycle",
+    "renderSessionChartKey",
+    "isTimedChart",
+    "goContinue",
+  ], {
+    location: { search: "?screen=session&lesson=apply-bb-major-home-learn&key=G" },
+    lastSessionSlot: "",
+    sessionShot: null,
+    cue: null,
+    resetPitchTake: noop,
+    halt: noop,
+    fillMusicLabel,
+    applicationById,
+    chartById,
+    getKey,
+    displayKey,
+    skipAhead,
+    document: { createElement: () => ({ className: "", dataset: {} }) },
+    applySession(next) { context.session = next; },
+    els: {
+      shell: { dataset: {} },
+      cardBadge: { textContent: "" },
+      sessionModule: { textContent: "" },
+      sessionTitle,
+      sessionKey: labelEl("session-key"),
+      sessionOctave: { hidden: false },
+      continueBtn: { hidden: true },
+      noteNamesControl: { hidden: true },
+      keyCycle,
+      session: { querySelector: () => null },
+      sessionChartKey,
+    },
+  });
+
+  function showSession() {
+    context.renderSessionChrome();
+    context.renderSessionChartKey();
+  }
+
+  context.applyDeepLink();
+  assert.equal(context.session.applySequence, true);
+  assert.equal(context.session.applyModuleId, "bb");
+  assert.equal(context.session.sequence.length, 5);
+  assert.equal(context.session.sequenceIndex, 0);
+  assert.equal(sessions.currentKeyId(context.session), "G");
+  showSession();
+  assert.equal(sessionChartKey.hidden, false);
+  assert.equal(keyFace.textContent, "G");
+  assert.equal(keyCycle.hidden, false);
+  assert.equal(keyCycle.children.length, 5);
+  assert.equal(sessionTitle.textContent, "C△7");
+
+  context.goContinue();
+  showSession();
+  assert.equal(sessions.currentKeyId(context.session), "G");
+  assert.equal(sessionChartKey.hidden, false);
+  assert.equal(keyFace.textContent, "G");
+  assert.equal(sessionTitle.textContent, "D−7");
+  assert.equal(keyCycle.hidden, false);
+  assert.equal(keyCycle.children.length, 5);
+});
+
+test("a switched Apply key is the key the home sleeve counts, and reset returns to the starting key", () => {
+  withDocument(() => {
+    const stored = new Map();
+    const localStorage = {
+      getItem: (key) => stored.get(key) ?? null,
+      setItem: (key, value) => stored.set(key, value),
+    };
+    const lessonList = makeEl("div");
+    const chartKeyOptions = makeEl("div");
+    const chartKeyReset = makeEl("button");
+    const chartKeyModal = makeEl("dialog");
+    const chartKeyTitle = makeEl("h2");
+    let renderHome = noop;
+    const context = appContext([
+      "startLesson",
+      "startApplySequence",
+      "buildApplySequence",
+      "melodyRegisterOwnerId",
+      "applyRegisterOwnerId",
+      "defaultApplyKeyId",
+      "applyKeyStorageKey",
+      "effectiveApplyKeyId",
+      "saveApplyKey",
+      "applySessionLickKey",
+      "openChartKeyModal",
+      "clearMasteryPreview",
+      "recordPassIfNeeded",
+      "enrollFromProgress",
+      "renderStorageNotice",
+      "exitSession",
+    ], {
+      selectedModuleId: "bb",
+      screenName: () => context.session?.screen ?? "home",
+      saveTabScroll: noop,
+      rememberModule: noop,
+      halt: noop,
+      resetPitchTake: noop,
+      releaseMic: noop,
+      restoreTabScroll: noop,
+      cue: null,
+      lastRenderedCueSeq: 0,
+      localStorage,
+      writeStoredJson(key, value) {
+        stored.set(key, JSON.stringify(value));
+        return true;
+      },
+      getKey,
+      lickById,
+      chartKeyChoices,
+      fillMusicLabel,
+      document: { createElement: (tag) => makeEl(tag) },
+      closeSheet: noop,
+      MODULES: sessions.MODULES,
+      LESSONS: sessions.LESSONS,
+      lickRotation: [],
+      guestRotationImported: true,
+      MY_LICKS_KEY: "licks",
+      MY_CHARTS_KEY: "charts",
+      practiceUI: { getSelected: () => [], setSelected: noop },
+      saveMastery: noop,
+      applySession(next) { context.session = next; },
+      render() { renderHome(); },
+      els: {
+        storageNotice: { textContent: "", hidden: true },
+        chartKeyOptions,
+        chartKeyReset,
+        chartKeyModal,
+        chartKeyTitle,
+        lessonList,
+      },
+    });
+    const view = createHomeView({
+      els: { lessonList },
+      getPrefs: () => context.prefs,
+      getSelectedModuleId: () => "bb",
+      setSelectedModuleId: noop,
+      keysByLesson: () => Object.fromEntries(sessions.LESSONS.map((lesson) => [
+        lesson.id,
+        [...(context.mastery.lessons?.[lesson.id]?.passedKeys ?? [])],
+      ])),
+      requestQuickView: noop,
+      nextRotationItem: () => ({ label: "Explore licks" }),
+      isInRotation: () => true,
+      addToRotation: noop,
+      openExplore: noop,
+      selectModule: noop,
+      openSetup: noop,
+      openApplication: noop,
+      startApplySequence: (moduleId) => context.startApplySequence(moduleId),
+      getApplyKeyId: (moduleId) => context.effectiveApplyKeyId(moduleId),
+    });
+    renderHome = () => view.renderHome();
+
+    assert.equal(context.prefs.startKeyId, "Bb");
+    context.startApplySequence("bb");
+    assert.equal(sessions.currentKeyId(context.session), "Bb");
+    context.openChartKeyModal();
+    assert.equal(chartKeyReset.textContent, "Reset to starting key");
+    const gChip = chartKeyOptions.querySelectorAll("button").find((button) => button.textContent === "G");
+    assert.ok(gChip);
+    gChip.listeners.get("click")[0]();
+    assert.equal(sessions.currentKeyId(context.session), "G");
+    assert.equal(context.effectiveApplyKeyId("bb"), "G");
+
+    const ideas = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === "bb" && group.applyLearnLessonId);
+    assert.equal(ideas.length, 5);
+    for (const group of ideas) {
+      context.session = sessions.createSession({ lessonId: group.applyLearnLessonId, startKeyId: "G", keyMode: "one" });
+      context.notesPeeked = false;
+      context.recordPassIfNeeded({ passed: true });
+    }
+    context.exitSession();
+    const applySleeve = lessonList.querySelector("#section-bb-apply").parentElement.querySelector(".sleeve-node");
+    assert.match(applySleeve.getAttribute("aria-label"), /5 of 5 ideas passed/);
+    assert.match(applySleeve.getAttribute("aria-label"), /gold vinyl/);
+    assert.equal(applySleeve.dataset.vinylTier, "gold");
+
+    context.startApplySequence("bb");
+    assert.equal(sessions.currentKeyId(context.session), "G");
+    context.openChartKeyModal();
+    assert.equal(chartKeyReset.textContent, "Reset to starting key");
+    assert.equal(chartKeyReset.disabled, false);
+    chartKeyReset.onclick();
+    assert.equal(sessions.currentKeyId(context.session), "Bb");
+    assert.equal(context.effectiveApplyKeyId("bb"), "Bb");
+  });
+});
+
+test("the first Apply pass enrolls a guest lick, and removal survives a later pass", () => {
+  const ideas = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === "bb" && group.applyLearnLessonId);
+  const saved = [];
+  const context = appContext(["clearMasteryPreview", "recordPassIfNeeded", "enrollFromProgress"], {
+    MODULES: sessions.MODULES,
+    LESSONS: sessions.LESSONS,
+    lickRotation: [],
+    guestRotationImported: true,
+    MY_LICKS_KEY: "licks",
+    practiceUI: { getSelected: () => [], setSelected: noop },
+    saveMastery: noop,
+    renderStorageNotice: noop,
+    writeStoredJson(key, value) { saved.push([key, [...value]]); return true; },
+  });
+  context.session = sessions.createSession({ lessonId: ideas[0].applyLearnLessonId, startKeyId: "G" });
+  context.notesPeeked = false;
+  context.recordPassIfNeeded({ passed: true });
+  assert.deepEqual([...context.lickRotation], ["bb"]);
+  assert.deepEqual(saved, [["licks", ["bb"]]]);
+
+  context.lickRotation = [];
+  context.session = sessions.createSession({ lessonId: ideas[1].applyLearnLessonId, startKeyId: "G" });
+  context.recordPassIfNeeded({ passed: true });
+  assert.deepEqual([...context.lickRotation], []);
+  assert.equal(saved.length, 1);
+});
+
+test("an Apply octave change is saved for the sleeve and restored on every idea", () => {
+  const ideas = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === "bb" && group.applyLearnLessonId);
+  const context = appContext([
+    "startLesson",
+    "startApplySequence",
+    "buildApplySequence",
+    "melodyRegisterOwnerId",
+    "applyRegisterOwnerId",
+    "defaultApplyKeyId",
+    "applyKeyStorageKey",
+    "effectiveApplyKeyId",
+    "saveApplyKey",
+    "applyMelodyOctave",
+    "clearMasteryPreview",
+  ], {
+    selectedModuleId: "bb",
+    screenName: () => "home",
+    saveTabScroll: noop,
+    rememberModule: noop,
+    halt: noop,
+    resetPitchTake: noop,
+    persist: noop,
+    render: noop,
+    hearDemo: false,
+    playback: { playing: false, paused: false },
+    rapidPhase: "idle",
+    cue: null,
+    localStorage: { getItem: () => null, setItem: noop },
+    writeStoredJson: () => true,
+    getKey,
+    lickById,
+    applySession(next) { context.session = next; },
+  });
+  context.startApplySequence("bb");
+  assert.equal(context.session.melodyRegister, 0);
+  context.session = sessions.skipCard(context.session);
+  assert.equal(context.session.lessonId, ideas[1].applyLearnLessonId);
+  context.applyMelodyOctave(1);
+  assert.equal(context.session.melodyRegister, 1);
+  assert.equal(context.session.lessonId, ideas[1].applyLearnLessonId);
+  assert.equal(context.prefs.lessons[ideas[0].applyLearnLessonId].melodyRegister, 1);
+  assert.equal(context.prefs.lessons[ideas[1].applyLearnLessonId].melodyRegister, 0);
+
+  context.startApplySequence("bb");
+  for (let index = 0; index < ideas.length; index += 1) {
+    assert.equal(context.session.lessonId, ideas[index].applyLearnLessonId);
+    assert.equal(context.session.melodyRegister, 1);
+    if (index + 1 < ideas.length) context.session = sessions.advanceKey(context.session);
+  }
+});
+
+test("a single Apply sleeve is centered and a single Integrate sleeve stays left", () => {
+  withDocument(() => {
+    const lessonList = makeEl("div");
+    let selected = "bb";
+    const view = createHomeView({
+      els: { lessonList },
+      getPrefs: () => sessions.defaultPrefs(),
+      getSelectedModuleId: () => selected,
+      setSelectedModuleId: (id) => { selected = id; },
+      keysByLesson: () => ({}),
+      requestQuickView: noop,
+      nextRotationItem: () => ({ label: "Explore licks" }),
+      isInRotation: () => true,
+      addToRotation: noop,
+      openExplore: noop,
+      selectModule: noop,
+      openSetup: noop,
+      openApplication: noop,
+    });
+    view.renderHome();
+    const apply = lessonList.querySelector("#section-bb-apply").parentElement.querySelector(".sleeve-node");
+    assert.equal(apply.dataset.align, "center");
+    selected = "tm";
+    view.renderHome();
+    const integrate = lessonList.querySelector("#section-tm-integrate").parentElement.querySelectorAll(".sleeve-node");
+    assert.equal(integrate.length, 1);
+    assert.equal(integrate[0].dataset.align, "left");
+  });
+});
+
+test("Apply deep links preserve saved octave, re-resolve viewer key on account restore, and populate wrapup demos", () => {
+  const store = new Map([
+    ["duojazz.applyKey.v1:guest:bb", JSON.stringify("C")],
+    ["duojazz.applyKey.v1:user-1:bb", JSON.stringify("G")],
+  ]);
+  const localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)); },
+  };
+  const ownerId = PRACTICE_CATALOG.groups.find((group) => group.moduleId === "bb" && group.applyLearnLessonId).applyLearnLessonId;
+  const guestPrefs = sessions.persistLessonMelodyRegister(sessions.defaultPrefs(), ownerId, 1);
+  const accountValues = {
+    instrumentId: "trumpet",
+    startKeyId: "Bb",
+    lessons: { [ownerId]: { melodyRegister: -1 } },
+    myLicks: ["bb"],
+    myCharts: [],
+  };
+
+  const context = appContext([
+    "applyDeepLink",
+    "buildApplySequence",
+    "applyRegisterOwnerId",
+    "melodyRegisterOwnerId",
+    "defaultApplyKeyId",
+    "applyKeyStorageKey",
+    "effectiveApplyKeyId",
+    "applyDeepLinkOverrides",
+    "syncIdleSessionPrefs",
+    "applyAccountSettings",
+  ], {
+    location: { search: "?screen=session&lesson=apply-bb-major-home-learn" },
+    deepLinkOverrides: { module: null, auto: null, key: null, octave: null },
+    prefs: guestPrefs,
+    savedPrefs: sessions.compactPrefs(guestPrefs),
+    cloudSettings: { userId: null, values: () => accountValues },
+    unsavedApplyKeys: new Map(),
+    localStorage,
+    lickById,
+    getKey,
+    sessionVinylTier,
+    mastery: medals.emptyMastery(),
+    playback: { playing: false, paused: false },
+    rapidPhase: "idle",
+    resetPitchTake: noop,
+    practiceUI: { getSelected: () => [], setSelected: noop },
+    lickRotation: [],
+    nav: { tab: "licks", tune: null },
+    lastChartTune: null,
+    ensureChartsReady: noop,
+    els: { quickView: { open: false } },
+    render: noop,
+    MODULES: sessions.MODULES,
+    CHART_LIBRARY,
+  });
+
+  // Without octave=, guest saved +1 is preserved (not clobbered to 0) and guest key C is used initially.
+  context.applyDeepLink();
+  assert.equal(sessions.currentKeyId(context.session), "C");
+  assert.equal(context.session.melodyRegister, 1);
+
+  // Restoring a signed-in account re-resolves the effective key to the account's G, register -1, and trumpet transposition.
+  context.cloudSettings.userId = "user-1";
+  context.applyAccountSettings();
+  assert.equal(sessions.currentKeyId(context.session), "G");
+  assert.equal(context.session.sequence.every((item) => item.keyId === "G"), true);
+  assert.equal(context.session.melodyRegister, -1);
+  assert.equal(context.session.instrumentId, "trumpet");
+  assert.equal(context.session.displayMode, "trumpet");
+  assert.equal(sessions.sessionScreenTitle(context.session), "D△7");
+
+  // Explicit key= and octave=0 in the URL survive account restoration.
+  context.cloudSettings.userId = null;
+  context.location.search = "?screen=session&lesson=apply-bb-major-home-learn&key=F&octave=0";
+  context.applyDeepLink();
+  assert.equal(sessions.currentKeyId(context.session), "F");
+  assert.equal(context.session.melodyRegister, 0);
+  context.cloudSettings.userId = "user-1";
+  context.applyAccountSettings();
+  assert.equal(sessions.currentKeyId(context.session), "F");
+  assert.equal(context.session.melodyRegister, 0);
+
+  // Skipped and mixed-grade wrap-up previews populate sequenceMarks for Apply sequences.
+  context.location.search = "?screen=wrapup&lesson=apply-bb-major-home-learn&key=G&demo=skipped";
+  context.applyDeepLink();
+  const skippedCopy = sessions.wrapupCopy(context.session);
+  assert.equal(skippedCopy.grade.passed, 0);
+  assert.equal(skippedCopy.grade.total, 5);
+  assert.equal(skippedCopy.grade.label, "0 of 5 ideas passed");
+
+  context.location.search = "?screen=wrapup&lesson=apply-bb-major-home-learn&key=G&demo=grades";
+  context.applyDeepLink();
+  const gradesCopy = sessions.wrapupCopy(context.session);
+  assert.equal(gradesCopy.grade.passed, 3);
+  assert.equal(gradesCopy.grade.total, 5);
+  assert.deepEqual(gradesCopy.grade.segments, ["passed", "failed", "passed", "skipped", "passed"]);
+});
+
+test("removing a guest lick before any Apply pass stays removed after its first Apply pass", () => {
+  const ideas = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === "bb" && group.applyLearnLessonId);
+  const store = new Map();
+  const storage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)); },
+  };
+  const context = appContext([
+    "loadGuestRemovedLicks",
+    "saveGuestRemovedLicks",
+    "refreshGuestLickState",
+    "addLickToRotation",
+    "clearMasteryPreview",
+    "recordPassIfNeeded",
+    "enrollFromProgress",
+  ], {
+    MODULES: sessions.MODULES,
+    LESSONS: sessions.LESSONS,
+    GUEST_REMOVED_LICKS_KEY: "removed",
+    MY_LICKS_KEY: "licks",
+    guestRemovedLicks: new Set(["bb"]),
+    lickRotation: [],
+    guestRotationImported: true,
+    loadMyLicks: (modules) => {
+      const parsed = JSON.parse(storage.getItem("licks") ?? "[]");
+      return Array.isArray(parsed) ? parsed.filter((id) => modules.some((module) => module.id === id)) : [];
+    },
+    practiceUI: { getSelected: () => [], setSelected: noop },
+    saveMastery: noop,
+    renderStorageNotice: noop,
+    rememberModule: noop,
+    render: noop,
+    localStorage: storage,
+    writeStoredJson(key, value) { store.set(key, JSON.stringify(value)); return true; },
+  });
+  context.session = sessions.createSession({ lessonId: ideas[0].applyLearnLessonId, startKeyId: "G" });
+  context.notesPeeked = false;
+  context.recordPassIfNeeded({ passed: true });
+  assert.deepEqual([...context.lickRotation], []);
+
+  // Explicitly adding it back clears the guest removal marker.
+  context.addLickToRotation("bb");
+  assert.deepEqual([...context.lickRotation], ["bb"]);
+  assert.equal(context.guestRemovedLicks.has("bb"), false);
+
+  // A stale tab holding ["bb", "emr"] reconciles with storage (where another tab removed "emr")
+  // before both Apply auto-enrollment and explicit addLickToRotation.
+  context.lickRotation = ["bb", "emr"];
+  store.set("removed", JSON.stringify(["emr"]));
+  store.set("licks", JSON.stringify(["bb"]));
+  const emrIdea = PRACTICE_CATALOG.groups.find((group) => group.moduleId === "emr" && group.applyLearnLessonId);
+  context.session = sessions.createSession({ lessonId: emrIdea.applyLearnLessonId, startKeyId: "G" });
+  context.recordPassIfNeeded({ passed: true });
+  assert.deepEqual([...context.lickRotation], ["bb"]);
+
+  context.lickRotation = ["bb", "emr"];
+  context.addLickToRotation("tm");
+  assert.deepEqual([...context.lickRotation], ["bb", "tm"]);
+  assert.deepEqual(JSON.parse(store.get("licks")), ["bb", "tm"]);
 });

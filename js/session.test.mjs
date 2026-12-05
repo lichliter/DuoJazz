@@ -764,7 +764,7 @@ test("quick view lists every module and record", () => {
   assert.equal(data.length, MODULES.length + 1);
   assert.deepEqual(data.map((module) => module.id), [...MODULES.map((module) => module.id), "tunes"]);
   assert.equal(data.flatMap((module) => module.records).length,
-    LESSONS.filter((lesson) => lesson.group !== "application-practice" && lesson.group !== "chart-tones").length);
+    LESSONS.filter((lesson) => lesson.group !== "application-practice" && lesson.group !== "chart-tones" && lesson.group !== "apply-ideas").length);
   assert.equal(data[1].lickName, "Cry Me a River");
   assert.equal(data[1].keysMastered, 1);
   assert.equal(data[1].records[0].id, "learn-lick");
@@ -1147,12 +1147,11 @@ test("wrapupNextLesson routes Learn -> Master -> Integrate (not next lick), plus
   assert.equal(learnNext.lessonId, "master-lick");
   assert.equal(learnNext.label, "Next lesson · Master");
 
-  // Mastering a lick offers its integrations, not the next lick in rotation.
+  // Mastering a multi-idea lick offers Apply, not the next lick in rotation.
   const masterNext = wrapupNextLesson(createSession({ lessonId: "master-lick" }), { rotationLickIds: rotation });
-  assert.equal(masterNext.kind, "application");
+  assert.equal(masterNext.kind, "apply");
   assert.equal(masterNext.moduleId, "cmar");
-  assert.equal(masterNext.applicationId, "cmar:minor-home");
-  assert.equal(masterNext.label, "Next lesson · Integrate: Minor home");
+  assert.equal(masterNext.label, "Next lesson · Apply");
 
   const integrateNext = wrapupNextLesson(createSession({ lessonId: "integrate-minor-home" }), { rotationLickIds: rotation });
   assert.equal(integrateNext.kind, "application");

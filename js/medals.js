@@ -140,7 +140,7 @@ function validKeys(value) {
   return Array.isArray(value) ? value.filter(id => VALID_KEY_SET.has(id)) : [];
 }
 
-const DYNAMIC_LESSON_ID = /^(?:tones-chart-|practice-)/;
+const DYNAMIC_LESSON_ID = /^(?:tones-chart-|practice-|apply-)/;
 
 function dynamicLessonRecord(entry) {
   const passedKeys = [...new Set(validKeys(entry?.passedKeys))];

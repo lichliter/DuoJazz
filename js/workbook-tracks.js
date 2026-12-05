@@ -107,9 +107,9 @@ export const WORKBOOK_TRACKS = [
   { lickId: "fe", tuneId: "tune-up", start: 1, bars: 8, spots: [{ bar: 3, anchor: 0 }], simplification: "I enclosure on Dmaj7." },
   { lickId: "fe", tuneId: "another-you", start: 1, bars: 8, spots: [{ bar: 1, anchor: 0 }], simplification: "I enclosure on E♭maj7." },
 
-  { lickId: "bb", tuneId: "four", start: 1, bars: 8, spots: [{ bar: 1, anchor: 7 }], harmonyOffset: 5, showLickReference: true, simplification: "5th cell (B♭) on E♭maj7." },
-  { lickId: "bb", tuneId: "st-thomas", start: 1, bars: 8, spots: [{ bar: 4, anchor: 7 }], harmonyOffset: 5, showLickReference: true, simplification: "5th cell (G) on C6 (bar 4). iReal I is C6, not Cmaj7." },
-  { lickId: "bb", tuneId: "another-you", start: 1, bars: 8, spots: [{ bar: 1, anchor: 7 }], harmonyOffset: 5, showLickReference: true, simplification: "5th cell (B♭) on E♭maj7." },
+  { lickId: "bb", tuneId: "four", start: 1, bars: 8, spots: [{ bar: 1, anchor: 7 }], showLickReference: true, simplification: "5th cell (B♭) on E♭maj7." },
+  { lickId: "bb", tuneId: "st-thomas", start: 1, bars: 8, spots: [{ bar: 4, anchor: 7 }], showLickReference: true, simplification: "5th cell (G) on C6 (bar 4). iReal I is C6, not Cmaj7." },
+  { lickId: "bb", tuneId: "another-you", start: 1, bars: 8, spots: [{ bar: 1, anchor: 7 }], showLickReference: true, simplification: "5th cell (B♭) on E♭maj7." },
 
   { lickId: "lg", tuneId: "four", start: 1, bars: 8, spots: [{ bar: 1, anchor: 0 }], simplification: "Lydian I (maj7♭5) over plain E♭maj7; no ♯11 in the iReal chord." },
   { lickId: "lg", tuneId: "tune-up", start: 1, bars: 8, spots: [{ bar: 3, anchor: 0 }], simplification: "Lydian I over plain Dmaj7." },

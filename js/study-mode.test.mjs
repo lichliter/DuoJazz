@@ -298,7 +298,8 @@ test("the module banner uses a chevron and Lesson 2 names the key above the staf
   assert.match(app, /toggleSelectedKey/);
   assert.match(app, /setAllKeys/);
   assert.match(app, /displayMode, "major"\)/);
-  assert.match(app, /els\.sessionKey\.hidden = !practice/);
+  assert.match(app, /els\.sessionKey\.hidden = !showApplication/);
+  assert.match(app, /const showApplication = practice \|\| lesson\.applyLesson/);
   assert.match(app, /fillMusicLabel\(els\.sessionTitle/);
   assert.match(index, /js\/app\.js\?v=\d+/);
   assert.doesNotMatch(index, /\?v=145/);

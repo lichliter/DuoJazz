@@ -14,7 +14,9 @@ import {
   phraseMeasureCount,
   wrapPc,
   chordSymbolName,
+  learnChords,
 } from "./music.js";
+import { compactChordSymbol } from "./engrave.js";
 import {
   DEFAULT_INSTRUMENT_ID,
   instrumentOrDefault,
@@ -86,8 +88,9 @@ export function isIsolatedLesson(lesson) {
   return !lesson?.chartTimed && (lesson?.kind === "learn" || lesson?.kind === "master");
 }
 
-/** Non-chart Learn and Master lessons walk the chosen key cycle. */
+/** Non-chart Learn and Master lessons walk the chosen key cycle. Apply stays on one lick key. */
 export function isCyclingLesson(lesson) {
+  if (lesson?.applyLesson) return false;
   return Boolean(lesson && !lesson.chartId && (lesson.kind === "learn" || lesson.kind === "master"));
 }
 
@@ -103,6 +106,7 @@ export function lessonKeyTarget(lesson) {
 
 export function sessionShowsCycle(session) {
   if (!session) return false;
+  if (session.applySequence && (session.sequence?.length ?? 0) > 1) return true;
   if (!isCyclingLesson(lessonById(session.lessonId))) return false;
   return (session.keyQueue?.length ?? 0) > 1;
 }
@@ -121,6 +125,14 @@ export function lessonSessionPlan(lessonId, prefs) {
   const lesson = lessonById(lessonId);
   const stored = normalizePrefs(prefs);
   const cycling = isCyclingLesson(lesson);
+  if (lesson.applyLesson) {
+    return {
+      keyMode: "one",
+      startKeyId: resolveLickKeyId(stored.startKeyId, lessonKeyQuality(lesson)),
+      majorKeyId: null,
+      keyIds: null,
+    };
+  }
   if (lesson.chordTones) return {
     keyMode: cycling ? cycleModeId(stored.keyMode) : 'one',
     startKeyId: lesson.chartId ? lesson.defaultKeyId : stored.startKeyId,
@@ -229,10 +241,22 @@ export function cardKicker(cardId, lessonId) {
   return CARDS[cardId]?.kicker ?? cardId;
 }
 
+function collapsedChordTitle(chords) {
+  const names = [];
+  for (const chord of chords) {
+    const name = compactChordSymbol(chord.name);
+    if (names.at(-1) !== name) names.push(name);
+  }
+  return names.join(" → ");
+}
+
 export function sessionScreenTitle(session) {
   const lesson = lessonById(session.lessonId);
   if (lesson.chartTimed) return moduleForLesson(lesson.id).name;
   if (lesson.chordTones) return chordSymbolName(getKey(currentKeyId(session)), 0, lesson.chordQuality, session.displayMode, sessionKeyQuality(session));
+  if (lesson.applyLesson) {
+    return collapsedChordTitle(learnChords(getKey(currentKeyId(session)), session.displayMode, lesson.applicationId));
+  }
   if (isPracticeLesson(lesson)) {
     const form = formForApplication(lesson.applicationId);
     return form.shortTitle ?? form.title;
@@ -785,6 +809,9 @@ export function currentKeyId(session) {
 }
 
 export function keyOrdinal(session) {
+  if (session?.applySequence && session.sequence) {
+    return { index: session.sequenceIndex + 1, total: session.sequence.length };
+  }
   return {
     index: session.keyIndex + 1,
     total: session.keyQueue.length,
@@ -816,6 +843,18 @@ export function markKeyOutcome(session, outcome) {
  */
 export function keyCycleStates(session) {
   if (!session) return [];
+  if (session.applySequence && session.sequence) {
+    const total = session.sequence.length;
+    const marks = Array.isArray(session.sequenceMarks) ? session.sequenceMarks : [];
+    const onSession = session.screen === "session";
+    return Array.from({ length: total }, (_, index) => {
+      if (onSession && index === session.sequenceIndex) return "current";
+      const mark = marks[index];
+      if (mark === "passed" || mark === "skipped" || mark === "failed") return mark;
+      if (mark === "peeked") return "failed";
+      return "upcoming";
+    });
+  }
   const total = session.keyQueue?.length ?? 0;
   const marks = Array.isArray(session.keyMarks) ? session.keyMarks : [];
   const onSession = session.screen === "session";
@@ -1354,10 +1393,24 @@ export function resolveQuickViewJump(id) {
   return { type: "lesson", id: lesson.id, moduleId: moduleForLesson(lesson.id).id };
 }
 
+function carryApplySequence(session) {
+  if (!session?.applySequence) return {};
+  return {
+    applySequence: session.applySequence,
+    applyModuleId: session.applyModuleId,
+  };
+}
+
 export function repeatKey(session) {
   if (session.sequence && session.screen === 'wrapup') {
     const first = session.sequence[0];
-    return { ...createSession({ ...session, lessonId: first.lessonId, startKeyId: first.keyId, keyMode: 'one', majorKeyId: null }), sequence: session.sequence, sequenceIndex: 0, sequenceMarks: [] };
+    return {
+      ...createSession({ ...session, lessonId: first.lessonId, startKeyId: first.keyId, keyMode: 'one', majorKeyId: null }),
+      sequence: session.sequence,
+      sequenceIndex: 0,
+      sequenceMarks: [],
+      ...carryApplySequence(session),
+    };
   }
   return {
     ...session,
@@ -1383,6 +1436,7 @@ export function advanceKey(session, rng = Math.random) {
       sequenceMarks: session.sequenceMarks,
       sequenceIndex,
       startVinylTier: session.startVinylTier,
+      ...carryApplySequence(session),
     };
   }
   if (session.keyMode === "one") return repeatKey(session);
@@ -1762,7 +1816,7 @@ export function wrapupNextLesson(session, { rotationLickIds = [], rotationChartI
     }
   } else {
     const groups = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === module.id);
-    if (lesson.kind === "learn") {
+    if (lesson.kind === "learn" && !lesson.applyLesson) {
       const master = module.lessons.find((item) => item.kind === "master");
       if (master) {
         return {
@@ -1773,7 +1827,24 @@ export function wrapupNextLesson(session, { rotationLickIds = [], rotationChartI
         };
       }
     }
-    if (lesson.kind === "master" && groups.length) {
+    if (lesson.kind === "master" && !lesson.applyLesson) {
+      if (groups.length >= 2) {
+        return {
+          kind: "apply",
+          moduleId: module.id,
+          label: "Next lesson · Apply",
+        };
+      }
+      if (groups.length === 1) {
+        return {
+          kind: "application",
+          applicationId: groups[0].id,
+          moduleId: module.id,
+          label: `Next lesson · Integrate: ${groups[0].label}`,
+        };
+      }
+    }
+    if (lesson.applyLesson && groups.length) {
       return {
         kind: "application",
         applicationId: groups[0].id,
@@ -1872,6 +1943,55 @@ export function wrapupCopy(session) {
           segments: null,
         },
       missedTitle: missedSectionTitle(missed, "bars"),
+      missed,
+      nextKeyName: null,
+      nextKeyLabel: null,
+      results,
+    };
+  }
+
+  if (session.sequence && session.applySequence) {
+    const module = moduleForLesson(lesson.id);
+    const results = session.sequence.map((item, index) => {
+      const mark = session.sequenceMarks?.[index];
+      const status = mark === "passed" || mark === "failed" || mark === "peeked" ? mark : "skipped";
+      const idea = lessonById(item.lessonId);
+      return {
+        cardId: item.lessonId,
+        label: `${sessionScreenTitle({ ...session, lessonId: item.lessonId, keyQueue: [item.keyId], keyIndex: 0 })} · ${idea.title}`,
+        status,
+        passed: status === "passed",
+        summary: statusDisplayLabel(status),
+      };
+    });
+    const passedCount = results.filter((row) => row.passed).length;
+    const total = results.length;
+    const percent = total ? Math.round((passedCount / total) * 100) : 0;
+    const unit = total === 1 ? "idea" : "ideas";
+    const missed = results
+      .filter((row) => !row.passed)
+      .map((row, index) => ({
+        id: `${row.cardId}-${index}`,
+        label: row.label,
+        status: row.status,
+        statusLabel: row.summary,
+        detail: null,
+      }));
+    return {
+      kicker: "Apply",
+      heading: "Lesson complete",
+      detail: `${module.name} · ${displayKeyName(currentKeyId(session), session.displayMode, sessionKeyQuality(session))}`,
+      grade: {
+        percent,
+        passed: passedCount,
+        total,
+        unit,
+        label: `${passedCount} of ${total} ${unit} passed`,
+        perfect: total > 0 && passedCount === total,
+        passedLesson: total > 0 && passedCount === total,
+        segments: results.map((row) => (row.status === "peeked" ? "failed" : row.status)),
+      },
+      missedTitle: missedSectionTitle(missed, "ideas"),
       missed,
       nextKeyName: null,
       nextKeyLabel: null,

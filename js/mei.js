@@ -24,6 +24,7 @@ import {
   formBarStarts,
   formMeterBeats,
   lickTonicName,
+  wrapPc,
   modelSolo,
   newBarState,
   octaveForApplication,
@@ -625,7 +626,7 @@ function renderFormMei({
   const slashRests = mode === "landing" || mode === "slash";
   const slashAll = mode === "slash";
   const measures = [];
-  const { showLickReference } = applicationById(applicationId);
+  const { showLickReference, lickReferenceOffset } = applicationById(applicationId);
   if (showLickReference && (mode === "phrase" || (!isolated && (mode === "landing" || mode === "model")))) {
     ctx.lickCues = new Map();
     ctx.measureLickCues = [];
@@ -633,7 +634,10 @@ function renderFormMei({
     for (const item of items) {
       if (item.type !== "note" || item.role !== "phrase" || seen.has(item.spotIndex)) continue;
       seen.add(item.spotIndex);
-      const root = lickTonicName(ctx.shownKey, item);
+      const cueItem = lickReferenceOffset
+        ? { ...item, cellTonicInterval: wrapPc((item.cellTonicInterval ?? 0) + lickReferenceOffset) }
+        : item;
+      const root = lickTonicName(ctx.shownKey, cueItem);
       ctx.lickCues.set(item, `Think ${root}`);
     }
   }

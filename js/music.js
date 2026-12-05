@@ -695,6 +695,13 @@ export function phraseTimeline(applicationId, isolated = false) {
   const app = applicationById(applicationId);
   const lick = lickById(app.lickId);
   if (isolated) {
+    if (app.applyLesson && app.spots?.[0]) {
+      const spot = app.spots[0];
+      const rawPickup = spot.pickupBeats ?? app.pickupBeats ?? 0;
+      const pickup = rawPickup > 0 ? rawPickup : 0;
+      const anchor = spot.anchorInterval ?? app.cellTonicInterval ?? 0;
+      return timelineFromElements(spot.elements, 0 - pickup, anchor, 0, lick.keyQuality);
+    }
     const pickup = lick.pickupBeats > 0 ? lick.pickupBeats : 0;
     return timelineFromElements(lick.elements, 0 - pickup, app.cellTonicInterval ?? 0, 0, lick.keyQuality);
   }
@@ -1278,8 +1285,11 @@ export function abcHasBareBowing(abc) {
 
 export function phraseMeasureCount(applicationId = DEFAULT_APPLICATION_ID) {
   const lick = lickForApplication(applicationId);
-  const bars = Math.max(1, Math.ceil((Number(lick.learnBeats) || BEATS_PER_BAR) / BEATS_PER_BAR));
-  const pickup = (Number(lick.pickupBeats) || 0) > 1e-6 ? 1 : 0;
+  const app = applicationById(applicationId);
+  const learnBeats = learnBeatsFor(applicationId);
+  const bars = Math.max(1, Math.ceil((Number(learnBeats) || BEATS_PER_BAR) / BEATS_PER_BAR));
+  const pickupBeats = app.applyLesson ? (Number(app.pickupBeats) || 0) : (Number(lick.pickupBeats) || 0);
+  const pickup = pickupBeats > 1e-6 ? 1 : 0;
   return bars + pickup;
 }
 

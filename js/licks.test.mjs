@@ -86,7 +86,7 @@ test("registry keeps thirty workbook modules after the chord-tone foundation", (
     0,
   );
   assert.equal(
-    LESSONS.filter((lesson) => !["your-tunes", "my-tunes", "application-practice", "chart-tones"].includes(lesson.group)).length,
+    LESSONS.filter((lesson) => !["your-tunes", "my-tunes", "application-practice", "chart-tones", "apply-ideas"].includes(lesson.group)).length,
     expectedCoreCount,
   );
   assert.ok(LESSONS.every((lesson) => lesson.kind === "learn" || lesson.kind === "master" || lesson.kind === "integrate"));

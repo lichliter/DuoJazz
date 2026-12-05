@@ -1429,10 +1429,11 @@ export const PRACTICE_CATALOG = buildPracticeCatalog({
     ...CUSTOM_LICKS.flatMap((entry) => entry.practiceDefinitions(entry.lick)),
   ],
 });
-Object.assign(FORMS, PRACTICE_CATALOG.forms);
-ALL_APPLICATIONS.push(...PRACTICE_CATALOG.applications);
+Object.assign(FORMS, PRACTICE_CATALOG.forms, PRACTICE_CATALOG.applyForms);
+ALL_APPLICATIONS.push(...PRACTICE_CATALOG.applications, ...PRACTICE_CATALOG.applyApplications);
 for (const app of PRACTICE_CATALOG.applications) applicationIndex.set(app.id, app);
-LESSONS.push(...PRACTICE_CATALOG.lessons);
+for (const app of PRACTICE_CATALOG.applyApplications) applicationIndex.set(app.id, app);
+LESSONS.push(...PRACTICE_CATALOG.lessons, ...PRACTICE_CATALOG.applyLessons);
 const EXCERPT_COMPOSERS = {
   'cry-me-a-river': 'Arthur Hamilton',
   'fly-me-to-the-moon': 'Bart Howard',
@@ -1755,7 +1756,8 @@ export function formBeats(form) {
 }
 
 export function learnBeatsFor(applicationId) {
-  return lickForApplication(applicationId).learnBeats;
+  const app = applicationById(applicationId);
+  return app.learnBeats ?? lickForApplication(applicationId).learnBeats;
 }
 
 export function formBeatsFor(applicationId) {

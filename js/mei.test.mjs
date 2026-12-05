@@ -522,6 +522,17 @@ test("engraved spelling round-trips to the shown MIDI in every key, instrument, 
         }
         continue;
       }
+      if (lesson.group === "apply-ideas") {
+        if (seenVariants.has(lesson.applicationId)) continue;
+        seenVariants.add(lesson.applicationId);
+        cases.push({
+          lesson,
+          keys: representativeKeys.slice(0, 1),
+          instruments: [representativeInstruments[0]],
+          modes: ["phrase"],
+        });
+        continue;
+      }
       if (lesson.group === "application-practice") {
         const app = applicationById(lesson.applicationId);
         const variantKey = `${app.workbookApplicationId}:${app.workbookVariantId}`;

@@ -23,7 +23,7 @@ export function progressRows(mastery, userId) {
       ({ user_id: userId, lesson_id: storedProgressLessonId(lesson_id), key_id, kind }))));
 }
 
-const DYNAMIC_LESSON_ID = /^(?:tones-chart-|practice-)/;
+const DYNAMIC_LESSON_ID = /^(?:tones-chart-|practice-|apply-)/;
 
 export function mergeProgress(mastery, rows) {
   const next = normalizeMastery(mastery);

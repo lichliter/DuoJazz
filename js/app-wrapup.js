@@ -23,6 +23,7 @@ export function sessionVinylTier(session, mastery) {
 
 function sleeveNumber(lesson, session, module) {
   if (lesson.chartTimed) return "03";
+  if (session.applySequence) return "03";
   if (session.sequence) return lesson.kind === "learn" ? "01" : "02";
   if (isPracticeLesson(lesson)) return "Integrate";
   const gradedIndex = module.lessons.filter((item) => !isPracticeLesson(item)).findIndex((item) => item.id === lesson.id);
@@ -31,6 +32,7 @@ function sleeveNumber(lesson, session, module) {
 
 function sleeveCoverTitle(lesson, session) {
   if (lesson.chartTimed) return "Master";
+  if (session.applySequence) return "Learn";
   if (session.sequence) return lesson.kind === "learn" ? "Learn" : "Practice";
   if (lesson.kind === "learn") return "Learn";
   if (lesson.kind === "master") return "Master";

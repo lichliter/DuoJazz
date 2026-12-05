@@ -12,6 +12,7 @@ export function collectElements(doc = document) {
     settingsClose: doc.getElementById("settings-close"),
     sessionChartKey: doc.getElementById("session-chart-key"),
     chartKeyModal: doc.getElementById("chart-key-modal"),
+    chartKeyTitle: doc.getElementById("chart-key-title"),
     chartKeyOptions: doc.getElementById("chart-key-options"),
     chartKeyReset: doc.getElementById("chart-key-reset"),
     lessonList: doc.getElementById("lesson-list"),
