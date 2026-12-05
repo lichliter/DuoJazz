@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatSessionApplicationLabel } from "./application-harmony.js";
+import { formatApplySessionHeader } from "./application-harmony.js";
+import { createWrapupView } from "./app-wrapup.js";
 import { expectedNotesFor } from "./grade.js";
 import { variantSoundEnd } from "./practice-catalog.js";
 import { compactChordSymbol } from "./engrave.js";
@@ -28,19 +29,14 @@ import {
   lickById,
   moduleById,
 } from "./registry.js";
-import { afterPass } from "./rapid.js";
 import { livePlaybackEvents } from "./sound-band.js";
 import {
-  advanceKey,
   createSession,
   defaultPrefs,
   demoAudioConfig,
   isCyclingLesson,
-  keyCycleStates,
-  keyOrdinal,
+  lessonKeyTarget,
   lessonSessionPlan,
-  repeatKey,
-  resolveLickKeyId,
   sessionScreenTitle,
   sessionShowsCycle,
   skipCard,
@@ -103,28 +99,13 @@ function groupsFor(moduleId) {
   return PRACTICE_CATALOG.groups.filter((group) => group.moduleId === moduleId);
 }
 
-function openApply(moduleId, keyId = null) {
-  const groups = groupsFor(moduleId);
-  const lick = lickById(moduleId);
-  const fixedKeyId = keyId ?? resolveLickKeyId(defaultPrefs().startKeyId, lick.keyQuality);
-  const sequence = groups.map((group) => ({
-    lessonId: group.applyLearnLessonId,
-    keyId: fixedKeyId,
-  }));
-  return {
-    ...createSession({
-      lessonId: sequence[0].lessonId,
-      keyMode: "one",
-      startKeyId: fixedKeyId,
-      majorKeyId: null,
-      keyIds: null,
-    }),
-    sequence,
-    sequenceIndex: 0,
-    sequenceMarks: [],
-    applySequence: true,
-    applyModuleId: moduleId,
-  };
+function applyHeader(lessonId, keyId, displayMode = "concert") {
+  const lesson = lessonById(lessonId);
+  return formatApplySessionHeader({
+    application: applicationById(lesson.applicationId),
+    concertKey: getKey(keyId),
+    displayMode,
+  });
 }
 
 test("Bread and Butter Learn backs the 1235 cell with C△7 in G and transposes", () => {
@@ -142,18 +123,18 @@ test("Bread and Butter Learn backs the 1235 cell with C△7 in G and transposes"
   assert.ok(harms(mei).includes("CM7"));
 });
 
-test("Apply drills are generated for every multi-idea lick and omitted for single-idea licks", () => {
-  const multi = [];
-  const single = [];
-  for (const module of MODULES) {
-    if (module.id === "chord-tones") continue;
+test("Apply drills match Integrate one sleeve per harmonic idea, including single-idea licks", () => {
+  const lickModules = MODULES.filter((module) => module.id !== "chord-tones");
+  assert.equal(lickModules.length, 35);
+  let applyCount = 0;
+  for (const module of lickModules) {
     const groups = groupsFor(module.id);
-    (groups.length >= 2 ? multi : single).push(module.id);
-    for (const group of groups) {
-      if (groups.length < 2) {
-        assert.equal(group.applyLearnLessonId, undefined, module.id);
-        continue;
-      }
+    assert.ok(groups.length >= 1, module.id);
+    const integrateCount = groups.length;
+    const applyGroups = groups.filter((group) => group.applyLearnLessonId);
+    assert.equal(applyGroups.length, integrateCount, module.id);
+    applyCount += applyGroups.length;
+    for (const [index, group] of groups.entries()) {
       const learn = lessonById(group.applyLearnLessonId);
       const app = applicationById(learn.applicationId);
       const form = formById(app.formId);
@@ -161,6 +142,8 @@ test("Apply drills are generated for every multi-idea lick and omitted for singl
       assert.equal(learn.kind, "learn");
       assert.equal(learn.group, "apply-ideas");
       assert.equal(learn.moduleId, module.id);
+      assert.equal(learn.sleeve, group.sleeve);
+      assert.equal(learn.sleeve, ["oxblood", "amber", "teal"][index % 3]);
       assert.equal(app.applyLesson, true);
       assert.equal(app.copyKind, "learn");
       assert.equal(app.learnBeats, form.bars.length * 4);
@@ -176,12 +159,17 @@ test("Apply drills are generated for every multi-idea lick and omitted for singl
       assert.equal(PRACTICE_CATALOG.lessons.some((lesson) => lesson.id === learn.id), false);
       assert.equal(PRACTICE_CATALOG.forms[app.formId], undefined);
       assert.equal(PRACTICE_CATALOG.applyForms[app.formId].id, app.formId);
+      assert.equal(isCyclingLesson(learn), false);
+      assert.equal(lessonKeyTarget(learn), 1);
+      const session = createSession({ lessonId: learn.id, startKeyId: learn.defaultKeyId, keyMode: "one" });
+      assert.equal(session.keyMode, "one", learn.id);
+      assert.equal(session.sequence, undefined, learn.id);
+      assert.equal(sessionShowsCycle(session), false, learn.id);
     }
   }
-  assert.equal(multi.length, 33, multi.join(", "));
-  assert.ok(single.includes("tm"));
-  assert.ok(single.includes("tpr"));
-  assert.equal(PRACTICE_CATALOG.applyLessons.length, multi.reduce((sum, id) => sum + groupsFor(id).length, 0));
+  assert.equal(PRACTICE_CATALOG.applyLessons.length, applyCount);
+  assert.ok(groupsFor("tm")[0].applyLearnLessonId);
+  assert.ok(groupsFor("tpr")[0].applyLearnLessonId);
 });
 
 test("every Apply drill agrees across notation, phrase notes, and playback", () => {
@@ -191,6 +179,8 @@ test("every Apply drill agrees across notation, phrase notes, and playback", () 
     "apply-bo-major-first-half-learn",
     "apply-dss-diminished-learn",
     "apply-lotus-inspired-altered-dominant-learn",
+    "apply-tm-ii-v-learn",
+    "apply-tpr-ii-v-i-learn",
   ];
   const lessons = PRACTICE_CATALOG.applyLessons;
   assert.ok(lessons.length >= required.length);
@@ -215,65 +205,38 @@ test("every Apply drill agrees across notation, phrase notes, and playback", () 
   }
 });
 
-test("an Apply sequence holds one lick key and grades ideas", () => {
-  const session = openApply("bb", "G");
+test("an Apply lesson stays on one lick key and names the harmonic relationship", () => {
+  const lessonId = groupsFor("bb")[0].applyLearnLessonId;
+  const session = createSession({ lessonId, keyMode: "one", startKeyId: "G", majorKeyId: null, keyIds: null });
   assert.equal(isCyclingLesson(lessonById(session.lessonId)), false);
   assert.equal(lessonSessionPlan(session.lessonId, defaultPrefs()).keyMode, "one");
-  assert.equal(sessionScreenTitle(session), "C△7");
-  assert.equal(sessionShowsCycle(session), true);
-  assert.deepEqual(keyOrdinal(session), { index: 1, total: session.sequence.length });
-  assert.equal(keyCycleStates(session)[0], "current");
-  assert.match(formatSessionApplicationLabel(applicationById(session.lessonId ? lessonById(session.lessonId).applicationId : "")), / \/ /);
+  assert.equal(session.keyMode, "one");
+  assert.equal(session.sequence, undefined);
+  assert.equal(sessionShowsCycle(session), false);
+  assert.deepEqual(applyHeader(lessonId, "G"), {
+    title: "G over C△7",
+    subtitle: "From the 5th · 9, 13",
+  });
+  assert.equal(sessionScreenTitle(session), "G over C△7");
 
   const skipped = skipCard(session);
-  assert.equal(skipped.applySequence, true);
-  assert.equal(skipped.applyModuleId, "bb");
+  assert.equal(skipped.screen, "wrapup");
+  assert.equal(skipped.lessonId, lessonId);
   assert.equal(skipped.keyQueue[0], "G");
-  assert.equal(skipped.sequence.every((item) => item.keyId === "G"), true);
-  assert.equal(keyCycleStates(skipped)[0], "skipped");
-  assert.equal(sessionScreenTitle(skipped).includes("→") || sessionScreenTitle(skipped).length > 0, true);
-
-  const passed = afterPass(skipped).session;
-  assert.equal(passed.applySequence, true);
-  assert.equal(passed.keyQueue[passed.keyIndex], "G");
-  assert.equal(passed.sequence[passed.sequenceIndex].keyId, "G");
-
-  let cursor = session;
-  while (cursor.sequenceIndex + 1 < cursor.sequence.length) {
-    cursor = advanceKey(cursor);
-    assert.equal(cursor.applySequence, true);
-    assert.equal(cursor.keyQueue[0], "G");
-  }
-  cursor = skipCard(cursor, "failed");
-  assert.equal(cursor.screen, "wrapup");
-  assert.equal(cursor.sequence.every((item) => item.keyId === "G"), true);
-  const restarted = repeatKey(cursor);
-  assert.equal(restarted.sequenceIndex, 0);
-  assert.equal(restarted.lessonId, session.sequence[0].lessonId);
-  assert.equal(restarted.applySequence, true);
-  assert.equal(restarted.keyQueue[0], "G");
-
-  const transposed = { ...session, keyQueue: ["Bb"], keyIndex: 0, startKeyId: "Bb" };
-  assert.equal(sessionScreenTitle(transposed), "E♭△7");
-
-  const wrapped = {
-    ...session,
-    screen: "wrapup",
-    sequenceMarks: ["passed", "failed", "peeked", ...session.sequence.slice(3).map(() => "skipped")],
-  };
-  const copy = wrapupCopy(wrapped);
+  const copy = wrapupCopy(skipped);
   assert.equal(copy.kicker, "Apply");
-  assert.match(copy.detail, /Bread and Butter · G major/);
-  assert.equal(copy.grade.unit, "ideas");
-  assert.match(copy.grade.label, /of \d+ ideas passed/);
-  assert.equal(copy.grade.segments[0], "passed");
-  assert.equal(copy.grade.segments[1], "failed");
-  assert.equal(copy.grade.segments[2], "failed");
-  assert.match(copy.results[0].label, /C△7 · /);
-  assert.match(copy.missedTitle, /ideas/);
+  assert.equal(copy.detail, "Bread and Butter · Major home");
+  assert.equal(copy.grade.unit, "key");
+  assert.equal(copy.grade.label, "0 of 1 key passed");
+  assert.equal(copy.missed[0].label, "G over C△7");
 
-  const cadence = PRACTICE_CATALOG.applyApplications.find((app) => app.spots[0].elements && formById(app.formId).bars.some((bar) => (bar.chords ?? bar).length > 1) || formById(app.formId).bars.length > 1);
-  assert.match(formatSessionApplicationLabel(cadence), / \/ /);
+  const minor = {
+    ...createSession({ lessonId: "apply-bb-minor-home-learn", keyMode: "one", startKeyId: "G" }),
+    screen: "wrapup",
+    keyMarks: ["failed"],
+  };
+  assert.equal(wrapupCopy(minor).missed[0].label, "G over D−7");
+  assert.equal(sessionScreenTitle({ ...session, displayMode: "trumpet" }), "A over D△7");
 });
 
 test("Apply progress does not grant or block 12-key medals and round-trips", () => {
@@ -304,23 +267,55 @@ test("Apply progress does not grant or block 12-key medals and round-trips", () 
   assert.equal(LESSONS.some((lesson) => lesson.id === "apply-not-yet-registered-learn"), false);
 });
 
-test("wrap-up routes Learn, Master, Apply, then Integrate", () => {
+test("wrap-up routes Learn, Master, each Apply idea, then Integrate", () => {
   const groups = groupsFor("bb");
   assert.equal(wrapupNextLesson(createSession({ lessonId: "bb-learn" })).lessonId, "bb-master");
   const afterMaster = wrapupNextLesson(createSession({ lessonId: "bb-master" }));
   assert.deepEqual(afterMaster, {
-    kind: "apply",
+    kind: "lesson",
+    lessonId: groups[0].applyLearnLessonId,
     moduleId: "bb",
-    label: "Next lesson · Apply",
+    label: `Next lesson · Apply: ${groups[0].label}`,
   });
-  const afterApply = wrapupNextLesson(createSession({ lessonId: groups[0].applyLearnLessonId }));
-  assert.equal(afterApply.kind, "application");
-  assert.equal(afterApply.applicationId, groups[0].id);
-  assert.equal(afterApply.label, `Next lesson · Integrate: ${groups[0].label}`);
+  for (let index = 0; index < groups.length - 1; index += 1) {
+    const next = wrapupNextLesson(createSession({ lessonId: groups[index].applyLearnLessonId }));
+    assert.equal(next.kind, "lesson");
+    assert.equal(next.lessonId, groups[index + 1].applyLearnLessonId);
+    assert.equal(next.label, `Next lesson · Apply: ${groups[index + 1].label}`);
+  }
+  const afterLast = wrapupNextLesson(createSession({ lessonId: groups.at(-1).applyLearnLessonId }));
+  assert.equal(afterLast.kind, "application");
+  assert.equal(afterLast.applicationId, groups[0].id);
+  assert.equal(afterLast.label, `Next lesson · Integrate: ${groups[0].label}`);
 
-  const single = wrapupNextLesson(createSession({ lessonId: "tm-master" }));
-  assert.equal(single.kind, "application");
-  assert.equal(single.label, `Next lesson · Integrate: ${groupsFor("tm")[0].label}`);
+  const single = groupsFor("tm");
+  const afterSingleMaster = wrapupNextLesson(createSession({ lessonId: "tm-master" }));
+  assert.equal(afterSingleMaster.kind, "lesson");
+  assert.equal(afterSingleMaster.lessonId, single[0].applyLearnLessonId);
+  assert.equal(afterSingleMaster.label, `Next lesson · Apply: ${single[0].label}`);
+  const afterSingleApply = wrapupNextLesson(createSession({ lessonId: single[0].applyLearnLessonId }));
+  assert.equal(afterSingleApply.kind, "application");
+  assert.equal(afterSingleApply.label, `Next lesson · Integrate: ${single[0].label}`);
+});
+
+test("Apply wrap-up sleeves use the home-road number and idea title", () => {
+  const groups = groupsFor("bb");
+  const num = { textContent: "" };
+  const title = { textContent: "" };
+  const view = createWrapupView({
+    els: {
+      shell: { dataset: {} },
+      wrapupSleeveNum: num,
+      wrapupSleeveTitle: title,
+    },
+    getSession: () => createSession({ lessonId: groups[1].applyLearnLessonId, startKeyId: "G", keyMode: "one" }),
+    getWrapupBanner: () => null,
+    shownMastery: () => emptyMastery(),
+    getNextLesson: () => null,
+  });
+  view.renderWrapup();
+  assert.equal(num.textContent, "04");
+  assert.equal(title.textContent, groups[1].label);
 });
 
 test("an exact transposition keeps its Think cue and the original pitches", () => {
@@ -353,4 +348,36 @@ test("an exact transposition keeps its Think cue and the original pitches", () =
     .filter((event) => event.type === "melody");
   assert.deepEqual(melody.map((event) => event.midi), notes.map((note) => note.concertMidi));
   assert.deepEqual(expectedNotesFor(session).map((note) => note.midi), notes.map((note) => note.concertMidi));
+});
+
+test("Apply headers keep the degree spelling of upper structures and altered minor colors", () => {
+  assert.deepEqual(applyHeader("apply-hsr-major-color-learn", "C"), {
+    title: "Cm over E♭△7",
+    subtitle: "From the 6th · 9, 13",
+  });
+  assert.deepEqual(applyHeader("apply-cmar-altered-dominant-learn", "C", "trumpet"), {
+    title: "Dm over C♯7alt",
+    subtitle: "From the ♭2 · ♭9, ♯9, ♭13",
+  });
+  assert.deepEqual(applyHeader("apply-cmar-altered-dominant-learn", "G"), {
+    title: "Gm over F♯7alt",
+    subtitle: "From the ♭2 · ♭9, ♯9, ♭13",
+  });
+  assert.equal(applyHeader("apply-dct-ii-v-i-learn", "C").title, "C−7 → F7 → B♭△7");
+  assert.equal(applyHeader("apply-dct-ii-v-i-learn", "C").title.includes("A♯"), false);
+  assert.deepEqual(applyHeader("apply-ae-major-cell-learn", "C"), {
+    title: "A over C△7",
+    subtitle: "From the 6th · 9",
+  });
+  assert.match(applyHeader("apply-tisc-dominant-flat-nine-learn", "C").title, /^C°△7 over D7♭9$/);
+  assert.match(applyHeader("apply-tisc-dominant-flat-nine-learn", "C").subtitle, /^From the ♭7/);
+  assert.match(applyHeader("apply-acvl-passing-diminished-learn", "C").title, /^Dø7 over F°7$/);
+  assert.match(applyHeader("apply-acvl-passing-diminished-learn", "C").subtitle, /^From the 6th/);
+  assert.match(applyHeader("apply-south-of-the-river-opening-lydian-major-learn", "C").title, /^C△7 over /);
+  assert.equal(applyHeader("apply-lg-dominant-learn", "C").title, "C Lyd over D7");
+  assert.equal(applyHeader("apply-lg-dominant-learn", "F").title, "F Lyd over G7");
+  const minorHome = applyHeader("apply-cbc-minor-home-learn", "C");
+  assert.match(minorHome.subtitle, /♯11/);
+  assert.match(minorHome.subtitle, /♭13/);
+  assert.match(minorHome.subtitle, /9, 11/);
 });

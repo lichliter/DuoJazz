@@ -237,10 +237,6 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
   const applyForms = {};
   const applyApplications = [];
   const applyLessons = [];
-  const groupsPerLick = new Map();
-  for (const definition of definitions) {
-    groupsPerLick.set(definition.lickId, (groupsPerLick.get(definition.lickId) ?? 0) + 1);
-  }
   for (const definition of definitions) {
     const module = modulesById.get(definition.lickId);
     const lick = licksById.get(definition.lickId);
@@ -305,7 +301,7 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
       }
     }
     group.exampleLessonId = group.variants[0].exampleLessonId;
-    if ((groupsPerLick.get(definition.lickId) ?? 0) >= 2 && definition.variants[0]) {
+    if (definition.variants[0]) {
       const variant = definition.variants[0];
       const reference = lickReferenceMatch(lick, variant);
       const applyAppId = `apply-${module.id}-${definition.id}`;
@@ -355,7 +351,7 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
         moduleId: module.id,
         moduleName: module.name,
         moduleNumber: module.number,
-        sleeve: "amber",
+        sleeve,
       });
       group.applyLearnLessonId = learnId;
     }

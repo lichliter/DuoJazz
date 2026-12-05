@@ -25,6 +25,7 @@ import {
 } from "./rapid.js";
 import { parseTabState } from "./tabs.js";
 import { storageWarning, writeStoredJson } from "./storage.js";
+import { formatApplySessionHeader } from "./application-harmony.js";
 import { applicationById, chartById, CHART_LIBRARY, lickById, PRACTICE_CATALOG } from "./registry.js";
 import { sessionVinylTier } from "./app-wrapup.js";
 import { createHomeView } from "./app-home.js";
@@ -1584,7 +1585,7 @@ function labelEl(id) {
   };
 }
 
-test("an Apply deep link opens the idea sequence in the requested key", () => {
+test("an Apply deep link opens that one idea in the requested key", () => {
   const keyFace = labelEl("");
   const sessionChartKey = {
     id: "session-chart-key",
@@ -1593,6 +1594,7 @@ test("an Apply deep link opens the idea sequence in the requested key", () => {
     setAttribute() {},
   };
   const sessionTitle = labelEl("session-title");
+  const autoHost = { hidden: true };
   const keyCycle = {
     id: "key-cycle",
     hidden: true,
@@ -1602,13 +1604,11 @@ test("an Apply deep link opens the idea sequence in the requested key", () => {
   };
   const context = appContext([
     "applyDeepLink",
-    "buildApplySequence",
     "applyRegisterOwnerId",
     "renderSessionChrome",
     "renderKeyCycle",
     "renderSessionChartKey",
     "isTimedChart",
-    "goContinue",
   ], {
     location: { search: "?screen=session&lesson=apply-bb-major-home-learn&key=G" },
     lastSessionSlot: "",
@@ -1617,6 +1617,7 @@ test("an Apply deep link opens the idea sequence in the requested key", () => {
     resetPitchTake: noop,
     halt: noop,
     fillMusicLabel,
+    formatApplySessionHeader,
     applicationById,
     chartById,
     getKey,
@@ -1633,6 +1634,7 @@ test("an Apply deep link opens the idea sequence in the requested key", () => {
       sessionOctave: { hidden: false },
       continueBtn: { hidden: true },
       noteNamesControl: { hidden: true },
+      autoToggle: { closest: () => autoHost },
       keyCycle,
       session: { querySelector: () => null },
       sessionChartKey,
@@ -1645,26 +1647,23 @@ test("an Apply deep link opens the idea sequence in the requested key", () => {
   }
 
   context.applyDeepLink();
-  assert.equal(context.session.applySequence, true);
-  assert.equal(context.session.applyModuleId, "bb");
-  assert.equal(context.session.sequence.length, 5);
-  assert.equal(context.session.sequenceIndex, 0);
+  assert.equal(context.session.applySequence, undefined);
+  assert.equal(context.session.sequence, undefined);
+  assert.equal(context.session.keyMode, "one");
+  assert.equal(context.session.lessonId, "apply-bb-major-home-learn");
   assert.equal(sessions.currentKeyId(context.session), "G");
+  assert.equal(sessions.isCyclingLesson(sessions.lessonById(context.session.lessonId)), false);
+  assert.equal(sessions.sessionShowsCycle(context.session), false);
   showSession();
   assert.equal(sessionChartKey.hidden, false);
   assert.equal(keyFace.textContent, "G");
-  assert.equal(keyCycle.hidden, false);
-  assert.equal(keyCycle.children.length, 5);
-  assert.equal(sessionTitle.textContent, "C△7");
-
-  context.goContinue();
-  showSession();
-  assert.equal(sessions.currentKeyId(context.session), "G");
-  assert.equal(sessionChartKey.hidden, false);
-  assert.equal(keyFace.textContent, "G");
-  assert.equal(sessionTitle.textContent, "D−7");
-  assert.equal(keyCycle.hidden, false);
-  assert.equal(keyCycle.children.length, 5);
+  assert.equal(keyCycle.hidden, true);
+  assert.equal(keyCycle.children.length, 0);
+  assert.equal(context.els.continueBtn.hidden, true);
+  assert.equal(autoHost.hidden, false);
+  assert.equal(context.els.noteNamesControl.hidden, false);
+  assert.equal(sessionTitle.textContent, "G over C△7");
+  assert.equal(context.els.sessionKey.textContent, "From the 5th · 9, 13");
 });
 
 test("a switched Apply key is the key the home sleeve counts, and reset returns to the starting key", () => {
@@ -1682,8 +1681,6 @@ test("a switched Apply key is the key the home sleeve counts, and reset returns 
     let renderHome = noop;
     const context = appContext([
       "startLesson",
-      "startApplySequence",
-      "buildApplySequence",
       "melodyRegisterOwnerId",
       "applyRegisterOwnerId",
       "defaultApplyKeyId",
@@ -1753,45 +1750,60 @@ test("a switched Apply key is the key the home sleeve counts, and reset returns 
       addToRotation: noop,
       openExplore: noop,
       selectModule: noop,
-      openSetup: noop,
+      openSetup: (lessonId) => context.startLesson(lessonId),
       openApplication: noop,
-      startApplySequence: (moduleId) => context.startApplySequence(moduleId),
       getApplyKeyId: (moduleId) => context.effectiveApplyKeyId(moduleId),
     });
     renderHome = () => view.renderHome();
 
+    const ideas = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === "bb" && group.applyLearnLessonId);
+    assert.equal(ideas.length, 5);
     assert.equal(context.prefs.startKeyId, "Bb");
-    context.startApplySequence("bb");
+    context.startLesson(ideas[0].applyLearnLessonId);
+    assert.equal(context.session.lessonId, ideas[0].applyLearnLessonId);
     assert.equal(sessions.currentKeyId(context.session), "Bb");
     context.openChartKeyModal();
     assert.equal(chartKeyReset.textContent, "Reset to starting key");
     const gChip = chartKeyOptions.querySelectorAll("button").find((button) => button.textContent === "G");
     assert.ok(gChip);
     gChip.listeners.get("click")[0]();
+    assert.equal(context.session.lessonId, ideas[0].applyLearnLessonId);
     assert.equal(sessions.currentKeyId(context.session), "G");
     assert.equal(context.effectiveApplyKeyId("bb"), "G");
+    context.startLesson(ideas[1].applyLearnLessonId);
+    assert.equal(context.session.lessonId, ideas[1].applyLearnLessonId);
+    assert.equal(sessions.currentKeyId(context.session), "G");
 
-    const ideas = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === "bb" && group.applyLearnLessonId);
-    assert.equal(ideas.length, 5);
     for (const group of ideas) {
       context.session = sessions.createSession({ lessonId: group.applyLearnLessonId, startKeyId: "G", keyMode: "one" });
       context.notesPeeked = false;
       context.recordPassIfNeeded({ passed: true });
     }
     context.exitSession();
-    const applySleeve = lessonList.querySelector("#section-bb-apply").parentElement.querySelector(".sleeve-node");
-    assert.match(applySleeve.getAttribute("aria-label"), /5 of 5 ideas passed/);
-    assert.match(applySleeve.getAttribute("aria-label"), /gold vinyl/);
-    assert.equal(applySleeve.dataset.vinylTier, "gold");
+    const sleeves = lessonList.querySelector("#section-bb-apply").parentElement.querySelectorAll(".sleeve-node");
+    assert.equal(sleeves.length, 5);
+    for (const sleeve of sleeves) {
+      assert.match(sleeve.getAttribute("aria-label"), /1 of 1 key passed/);
+      assert.doesNotMatch(sleeve.getAttribute("aria-label"), /all keys passed/);
+      assert.match(sleeve.getAttribute("aria-label"), /gold vinyl/);
+      assert.equal(sleeve.dataset.vinylTier, "gold");
+    }
 
-    context.startApplySequence("bb");
+    context.startLesson(ideas[0].applyLearnLessonId);
     assert.equal(sessions.currentKeyId(context.session), "G");
     context.openChartKeyModal();
     assert.equal(chartKeyReset.textContent, "Reset to starting key");
     assert.equal(chartKeyReset.disabled, false);
     chartKeyReset.onclick();
+    assert.equal(context.session.lessonId, ideas[0].applyLearnLessonId);
     assert.equal(sessions.currentKeyId(context.session), "Bb");
     assert.equal(context.effectiveApplyKeyId("bb"), "Bb");
+    view.renderHome();
+    const resetSleeves = lessonList.querySelector("#section-bb-apply").parentElement.querySelectorAll(".sleeve-node");
+    for (const sleeve of resetSleeves) {
+      assert.match(sleeve.getAttribute("aria-label"), /0 of 1 key passed/);
+      assert.equal(sleeve.dataset.vinylTier, "black");
+    }
   });
 });
 
@@ -1826,8 +1838,6 @@ test("an Apply octave change is saved for the sleeve and restored on every idea"
   const ideas = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === "bb" && group.applyLearnLessonId);
   const context = appContext([
     "startLesson",
-    "startApplySequence",
-    "buildApplySequence",
     "melodyRegisterOwnerId",
     "applyRegisterOwnerId",
     "defaultApplyKeyId",
@@ -1855,25 +1865,23 @@ test("an Apply octave change is saved for the sleeve and restored on every idea"
     lickById,
     applySession(next) { context.session = next; },
   });
-  context.startApplySequence("bb");
-  assert.equal(context.session.melodyRegister, 0);
-  context.session = sessions.skipCard(context.session);
+  context.startLesson(ideas[1].applyLearnLessonId);
   assert.equal(context.session.lessonId, ideas[1].applyLearnLessonId);
+  assert.equal(context.session.melodyRegister, 0);
   context.applyMelodyOctave(1);
   assert.equal(context.session.melodyRegister, 1);
   assert.equal(context.session.lessonId, ideas[1].applyLearnLessonId);
   assert.equal(context.prefs.lessons[ideas[0].applyLearnLessonId].melodyRegister, 1);
   assert.equal(context.prefs.lessons[ideas[1].applyLearnLessonId].melodyRegister, 0);
 
-  context.startApplySequence("bb");
-  for (let index = 0; index < ideas.length; index += 1) {
-    assert.equal(context.session.lessonId, ideas[index].applyLearnLessonId);
+  for (const group of ideas) {
+    context.startLesson(group.applyLearnLessonId);
+    assert.equal(context.session.lessonId, group.applyLearnLessonId);
     assert.equal(context.session.melodyRegister, 1);
-    if (index + 1 < ideas.length) context.session = sessions.advanceKey(context.session);
   }
 });
 
-test("a single Apply sleeve is centered and a single Integrate sleeve stays left", () => {
+test("Apply sleeves line up with Integrate, including a single idea", () => {
   withDocument(() => {
     const lessonList = makeEl("div");
     let selected = "bb";
@@ -1893,11 +1901,18 @@ test("a single Apply sleeve is centered and a single Integrate sleeve stays left
       openApplication: noop,
     });
     view.renderHome();
-    const apply = lessonList.querySelector("#section-bb-apply").parentElement.querySelector(".sleeve-node");
-    assert.equal(apply.dataset.align, "center");
+    const apply = lessonList.querySelector("#section-bb-apply").parentElement.querySelectorAll(".sleeve-node");
+    assert.equal(apply.length, 5);
+    assert.deepEqual([...apply].map((node) => node.dataset.align), ["left", "center", "right", "left", "center"]);
+    assert.deepEqual([...apply].map((node) => node.querySelector(".sleeve-num").textContent), ["03", "04", "05", "06", "07"]);
+    assert.equal(apply[0].dataset.testid, "lesson-apply-bb-major-home-learn");
+    assert.equal(apply[0].querySelector(".sleeve-title").textContent, "Major home");
     selected = "tm";
     view.renderHome();
+    const tmApply = lessonList.querySelector("#section-tm-apply").parentElement.querySelectorAll(".sleeve-node");
     const integrate = lessonList.querySelector("#section-tm-integrate").parentElement.querySelectorAll(".sleeve-node");
+    assert.equal(tmApply.length, 1);
+    assert.equal(tmApply[0].dataset.align, "left");
     assert.equal(integrate.length, 1);
     assert.equal(integrate[0].dataset.align, "left");
   });
@@ -1924,7 +1939,6 @@ test("Apply deep links preserve saved octave, re-resolve viewer key on account r
 
   const context = appContext([
     "applyDeepLink",
-    "buildApplySequence",
     "applyRegisterOwnerId",
     "melodyRegisterOwnerId",
     "defaultApplyKeyId",
@@ -1968,11 +1982,11 @@ test("Apply deep links preserve saved octave, re-resolve viewer key on account r
   context.cloudSettings.userId = "user-1";
   context.applyAccountSettings();
   assert.equal(sessions.currentKeyId(context.session), "G");
-  assert.equal(context.session.sequence.every((item) => item.keyId === "G"), true);
+  assert.equal(context.session.sequence, undefined);
   assert.equal(context.session.melodyRegister, -1);
   assert.equal(context.session.instrumentId, "trumpet");
   assert.equal(context.session.displayMode, "trumpet");
-  assert.equal(sessions.sessionScreenTitle(context.session), "D△7");
+  assert.equal(sessions.sessionScreenTitle(context.session), "A over D△7");
 
   // Explicit key= and octave=0 in the URL survive account restoration.
   context.cloudSettings.userId = null;
@@ -1985,20 +1999,27 @@ test("Apply deep links preserve saved octave, re-resolve viewer key on account r
   assert.equal(sessions.currentKeyId(context.session), "F");
   assert.equal(context.session.melodyRegister, 0);
 
-  // Skipped and mixed-grade wrap-up previews populate sequenceMarks for Apply sequences.
+  // Skipped and graded wrap-up previews use the single Apply key mark.
   context.location.search = "?screen=wrapup&lesson=apply-bb-major-home-learn&key=G&demo=skipped";
   context.applyDeepLink();
   const skippedCopy = sessions.wrapupCopy(context.session);
+  assert.equal(context.session.keyMarks.length, 1);
+  assert.equal(context.session.keyMarks[0], "skipped");
+  assert.equal(skippedCopy.kicker, "Apply");
   assert.equal(skippedCopy.grade.passed, 0);
-  assert.equal(skippedCopy.grade.total, 5);
-  assert.equal(skippedCopy.grade.label, "0 of 5 ideas passed");
+  assert.equal(skippedCopy.grade.total, 1);
+  assert.equal(skippedCopy.grade.label, "0 of 1 key passed");
+  assert.equal(skippedCopy.missed[0].label, "A over D△7");
 
   context.location.search = "?screen=wrapup&lesson=apply-bb-major-home-learn&key=G&demo=grades";
   context.applyDeepLink();
   const gradesCopy = sessions.wrapupCopy(context.session);
-  assert.equal(gradesCopy.grade.passed, 3);
-  assert.equal(gradesCopy.grade.total, 5);
-  assert.deepEqual(gradesCopy.grade.segments, ["passed", "failed", "passed", "skipped", "passed"]);
+  assert.equal(context.session.keyMarks.length, 1);
+  assert.equal(context.session.keyMarks[0], "passed");
+  assert.equal(gradesCopy.grade.passed, 1);
+  assert.equal(gradesCopy.grade.total, 1);
+  assert.equal(gradesCopy.grade.label, "1 of 1 key passed");
+  assert.equal(gradesCopy.grade.segments, null);
 });
 
 test("removing a guest lick before any Apply pass stays removed after its first Apply pass", () => {
@@ -2060,4 +2081,58 @@ test("removing a guest lick before any Apply pass stays removed after its first 
   context.addLickToRotation("tm");
   assert.deepEqual([...context.lickRotation], ["bb", "tm"]);
   assert.deepEqual(JSON.parse(store.get("licks")), ["bb", "tm"]);
+});
+
+test("an Apply pass in one key leaves the wrap-up vinyl black in another", () => {
+  const lessonId = "apply-bb-minor-home-learn";
+  const passedG = medals.recordQuizPass(medals.emptyMastery(), lessonId, "G");
+  const inBb = sessions.createSession({ lessonId, startKeyId: "Bb", keyMode: "one" });
+  assert.equal(sessionVinylTier(inBb, passedG), "black");
+  const passedBb = medals.recordQuizPass(passedG, lessonId, "Bb");
+  assert.equal(sessionVinylTier(inBb, passedBb), "gold");
+});
+
+test("changing lick key keeps a deep-linked octave on the same Apply sleeve", () => {
+  const ownerId = PRACTICE_CATALOG.groups.find((group) => group.moduleId === "bb" && group.applyLearnLessonId).applyLearnLessonId;
+  const prefs = sessions.persistLessonMelodyRegister(sessions.defaultPrefs(), ownerId, 0);
+  const context = appContext([
+    "startLesson",
+    "melodyRegisterOwnerId",
+    "applyRegisterOwnerId",
+    "defaultApplyKeyId",
+    "applyKeyStorageKey",
+    "effectiveApplyKeyId",
+    "saveApplyKey",
+    "applySessionLickKey",
+    "clearMasteryPreview",
+    "renderStorageNotice",
+  ], {
+    selectedModuleId: "bb",
+    screenName: () => "session",
+    saveTabScroll: noop,
+    rememberModule: noop,
+    halt: noop,
+    deepLinkOverrides: { module: null, auto: null, key: "G", octave: 1 },
+    prefs,
+    localStorage: { getItem: () => null, setItem: noop },
+    writeStoredJson: () => true,
+    getKey,
+    lickById,
+    closeSheet: noop,
+    applySession(next) { context.session = next; },
+    els: {
+      chartKeyModal: { dataset: {} },
+      storageNotice: { textContent: "", hidden: true },
+    },
+  });
+  context.session = sessions.createSession({
+    lessonId: "apply-bb-minor-home-learn",
+    startKeyId: "G",
+    keyMode: "one",
+    melodyRegister: 1,
+  });
+  context.applySessionLickKey("C");
+  assert.equal(sessions.currentKeyId(context.session), "C");
+  assert.equal(context.session.melodyRegister, 1);
+  assert.equal(context.deepLinkOverrides.octave, 1);
 });

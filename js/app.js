@@ -114,7 +114,7 @@ import {
 } from "./session.js";
 import { parseTabState, tabSearch } from "./tabs.js";
 import { chartGrid, chartKeyChoices } from "./charts.js";
-import { formatSessionApplicationLabel } from "./application-harmony.js";
+import { formatApplySessionHeader, formatSessionApplicationLabel } from "./application-harmony.js";
 import { applicationById, PRACTICE_CATALOG, CHART_LIBRARY, CHART_MODULES, chartById, formBarStarts, formForApplication, isBuiltInChart, lickById, registerDynamicChart } from "./registry.js";
 import { MY_CHARTS_KEY, MY_LICKS_KEY, loadMyCharts, loadMyLicks } from "./practice-catalog.js";
 import {
@@ -1235,7 +1235,7 @@ function startLesson(lessonId, options = {}) {
   if (screenName() === "home") saveTabScroll();
   if (typeof deepLinkOverrides !== "undefined") {
     deepLinkOverrides.key = null;
-    deepLinkOverrides.octave = null;
+    if (!options.preserveOctaveOverride) deepLinkOverrides.octave = null;
   }
   clearMasteryPreview();
   const lesson = lessonById(lessonId);
@@ -1244,7 +1244,13 @@ function startLesson(lessonId, options = {}) {
     if (moduleId !== deepLinkOverrides.module) rememberModule(moduleId);
   }
   setupLessonId = lesson.id;
-  const plan = { ...lessonSessionPlan(lesson.id, prefs), ...(options.keyId ? { startKeyId: options.keyId, majorKeyId: null } : {}) };
+  const plan = { ...lessonSessionPlan(lesson.id, prefs), ...(options.keyId ? { startKeyId: options.keyId, majorKeyId: null, keyIds: null } : {}) };
+  if (lesson.applyLesson) {
+    plan.keyMode = "one";
+    plan.majorKeyId = null;
+    plan.keyIds = null;
+    if (!options.keyId) plan.startKeyId = effectiveApplyKeyId(lesson.moduleId);
+  }
   halt();
   const next = createSession({
     lessonId: lesson.id,
@@ -1254,7 +1260,7 @@ function startLesson(lessonId, options = {}) {
     keyIds: plan.keyIds,
     passedKeys: lessonPassedKeys(mastery, lesson.id),
     tempo: lessonTempo(prefs, lesson.id),
-    melodyRegister: prefs.lessons[melodyRegisterOwnerId(lesson.id)]?.melodyRegister ?? 0,
+    melodyRegister: options.melodyRegister ?? (prefs.lessons[melodyRegisterOwnerId(lesson.id)]?.melodyRegister ?? 0),
     instrumentId: prefs.instrumentId,
     swing: prefs.swing,
     metronome: prefs.metronome,
@@ -1265,10 +1271,6 @@ function startLesson(lessonId, options = {}) {
     next.sequence = options.sequence;
     next.sequenceIndex = 0;
     next.sequenceMarks = [];
-  }
-  if (options.applySequence) {
-    next.applySequence = true;
-    next.applyModuleId = options.applyModuleId;
   }
   next.startVinylTier = sessionVinylTier(next, mastery);
   applySession(next);
@@ -1282,24 +1284,6 @@ function melodyRegisterOwnerId(lessonId) {
   const lesson = lessonById(lessonId);
   if (!lesson?.applyLesson) return lesson?.id ?? lessonId;
   return applyRegisterOwnerId(lesson.moduleId) ?? lesson.id;
-}
-
-function buildApplySequence(moduleId, keyId) {
-  return PRACTICE_CATALOG.groups
-    .filter((group) => group.moduleId === moduleId)
-    .map((group) => ({ lessonId: group.applyLearnLessonId, keyId }));
-}
-
-function startApplySequence(moduleId, { keyId } = {}) {
-  const fixedKeyId = keyId ?? effectiveApplyKeyId(moduleId);
-  const sequence = buildApplySequence(moduleId, fixedKeyId);
-  if (!sequence.length || !sequence[0].lessonId) return;
-  startLesson(sequence[0].lessonId, {
-    sequence,
-    keyId: fixedKeyId,
-    applySequence: true,
-    applyModuleId: moduleId,
-  });
 }
 
 function openSetup(lessonId) {
@@ -1628,7 +1612,6 @@ const {
   selectModule,
   openSetup,
   openApplication: (id) => practiceUI.openApplication(id),
-  startApplySequence,
   getApplyKeyId: (moduleId) => effectiveApplyKeyId(moduleId),
 });
 
@@ -1741,7 +1724,7 @@ function renderKeyCycle() {
   const states = keyCycleStates(session);
   els.keyCycle.setAttribute(
     "aria-label",
-    session.applySequence ? `Idea ${ordinal.index} of ${ordinal.total}` : `Key ${ordinal.index} of ${ordinal.total}`,
+    `Key ${ordinal.index} of ${ordinal.total}`,
   );
   els.keyCycle.replaceChildren(...states.map((state) => {
     const seg = document.createElement("span");
@@ -1915,12 +1898,16 @@ function renderSessionChrome() {
   const app = applicationById(lesson.applicationId);
   const showApplication = practice || lesson.applyLesson;
   els.sessionKey.hidden = !showApplication;
-  fillMusicLabel(
-    els.sessionKey,
-    showApplication
-      ? (typeof formatSessionApplicationLabel === "function" ? formatSessionApplicationLabel(app) : (app?.label ?? ""))
-      : "",
-  );
+  const applicationLabel = !showApplication
+    ? ""
+    : lesson.applyLesson
+      ? formatApplySessionHeader({
+        application: app,
+        concertKey: getKey(currentKeyId(session)),
+        displayMode: session.displayMode,
+      }).subtitle
+      : (typeof formatSessionApplicationLabel === "function" ? formatSessionApplicationLabel(app) : (app?.label ?? ""));
+  fillMusicLabel(els.sessionKey, applicationLabel);
   const cycling = sessionShowsCycle(session);
   const autoHost = els.autoToggle?.closest(".auto-switch");
   if (autoHost) autoHost.hidden = practice || isTimedChart();
@@ -2543,7 +2530,7 @@ function renderSessionChartKey() {
   const lesson = lessonById(session.lessonId);
   const chart = chartById(lesson.chartId);
   const button = els.sessionChartKey;
-  const apply = Boolean(session?.applySequence);
+  const apply = Boolean(lesson?.applyLesson);
   button.hidden = !(chart || apply);
   if (button.hidden) return;
   if (apply) {
@@ -2559,12 +2546,15 @@ function renderSessionChartKey() {
 }
 
 function applySessionLickKey(keyId) {
-  if (els.chartKeyModal.dataset.closing || session?.screen !== "session" || !session.applySequence) return;
+  const lesson = session ? lessonById(session.lessonId) : null;
+  if (els.chartKeyModal.dataset.closing || session?.screen !== "session" || !lesson?.applyLesson) return;
   if (!TWELVE_KEY_IDS.includes(keyId)) return;
   if (typeof deepLinkOverrides !== "undefined") deepLinkOverrides.key = null;
-  saveApplyKey(session.applyModuleId, keyId);
+  saveApplyKey(lesson.moduleId, keyId);
   if (getKey(currentKeyId(session)).pc !== getKey(keyId).pc) {
-    startApplySequence(session.applyModuleId, { keyId });
+    const currentRegister = session.melodyRegister;
+    const preserveOctave = typeof deepLinkOverrides !== "undefined" && typeof deepLinkOverrides.octave === "number";
+    startLesson(lesson.id, { keyId, melodyRegister: currentRegister, preserveOctaveOverride: preserveOctave });
   } else {
     renderStorageNotice();
   }
@@ -2574,8 +2564,9 @@ function applySessionLickKey(keyId) {
 function openChartKeyModal() {
   const inSession = session?.screen === "session";
   if (!inSession && (els.charts.hidden || !chartScreenIsOpen(nav.tune, CHART_LIBRARY, rotationChart()))) return;
-  if (inSession && session?.applySequence) {
-    const module = moduleById(session.applyModuleId);
+  const lesson = inSession ? lessonById(session.lessonId) : null;
+  if (inSession && lesson?.applyLesson) {
+    const module = moduleById(lesson.moduleId);
     const lick = lickById(module.lickId ?? module.id);
     halt();
     resetPitchTake();
@@ -2585,7 +2576,7 @@ function openChartKeyModal() {
     if (els.chartKeyTitle) els.chartKeyTitle.textContent = "Lick key";
     els.chartKeyReset.textContent = "Reset to starting key";
     const current = currentKeyId(session);
-    const startingKey = defaultApplyKeyId(session.applyModuleId);
+    const startingKey = defaultApplyKeyId(lesson.moduleId);
     els.chartKeyOptions.replaceChildren(...chartKeyChoices(lick.keyQuality, session.instrumentId).map(({ id, label }) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -2596,7 +2587,7 @@ function openChartKeyModal() {
       return button;
     }));
     els.chartKeyReset.disabled = getKey(current).pc === getKey(startingKey).pc
-      && getKey(effectiveApplyKeyId(session.applyModuleId)).pc === getKey(startingKey).pc;
+      && getKey(effectiveApplyKeyId(lesson.moduleId)).pc === getKey(startingKey).pc;
     els.chartKeyReset.onclick = () => applySessionLickKey(startingKey);
     els.chartKeyModal.showModal();
     els.chartKeyOptions.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
@@ -2604,7 +2595,6 @@ function openChartKeyModal() {
   }
   if (els.chartKeyTitle) els.chartKeyTitle.textContent = "Chart key";
   if (els.chartKeyReset) els.chartKeyReset.textContent = "Reset to original key";
-  const lesson = inSession ? lessonById(session.lessonId) : null;
   const chart = inSession ? chartById(lesson.chartId) : currentChart();
   if (!chart) return;
   if (inSession) {
@@ -2856,30 +2846,19 @@ function applyDeepLink() {
       const fixedKeyId = hasExplicitKey
         ? requestedKey
         : effectiveApplyKeyId(lesson.moduleId);
-      const sequence = buildApplySequence(lesson.moduleId, fixedKeyId);
-      const sequenceIndex = Math.max(0, sequence.findIndex((item) => item.lessonId === lesson.id));
-      const item = sequence[sequenceIndex];
       session = createSession({
-        lessonId: item.lessonId,
+        lessonId: lesson.id,
         keyMode: "one",
         startKeyId: fixedKeyId,
         majorKeyId: null,
         keyIds: null,
-        tempo: lessonTempo(prefs, item.lessonId),
+        tempo: lessonTempo(prefs, lesson.id),
         melodyRegister: prefs.lessons[applyRegisterOwnerId(lesson.moduleId)]?.melodyRegister ?? 0,
         instrumentId: prefs.instrumentId,
         swing: prefs.swing,
         metronome: prefs.metronome,
         guideTones: prefs.guideTones,
       });
-      session = {
-        ...session,
-        sequence,
-        sequenceIndex,
-        sequenceMarks: [],
-        applySequence: true,
-        applyModuleId: lesson.moduleId,
-      };
       session.startVinylTier = sessionVinylTier(session, mastery);
     } else {
       const plan = lessonSessionPlan(lesson.id, prefs);
@@ -3261,23 +3240,24 @@ function applyDeepLinkOverrides() {
 function syncIdleSessionPrefs() {
   if (!session || playback.playing || playback.paused || rapidPhase !== "idle") return;
   let next = { ...session, tempo: lessonTempo(prefs, session.lessonId) };
-  if (next.applySequence && next.applyModuleId) {
+  const lesson = lessonById(next.lessonId);
+  if (lesson?.applyLesson) {
     if (prefs.instrumentId && next.instrumentId !== prefs.instrumentId) {
       next = setInstrument(next, prefs.instrumentId);
     }
     const fixedKeyId = (typeof deepLinkOverrides !== "undefined" && deepLinkOverrides.key)
       ? deepLinkOverrides.key
-      : effectiveApplyKeyId(next.applyModuleId);
+      : effectiveApplyKeyId(lesson.moduleId);
     const register = (typeof deepLinkOverrides !== "undefined" && typeof deepLinkOverrides.octave === "number")
       ? deepLinkOverrides.octave
-      : (prefs.lessons[applyRegisterOwnerId(next.applyModuleId)]?.melodyRegister ?? 0);
+      : (prefs.lessons[applyRegisterOwnerId(lesson.moduleId)]?.melodyRegister ?? 0);
     next = setMelodyRegister(next, register);
     if (currentKeyId(next) !== fixedKeyId) {
       next = {
         ...next,
-        sequence: (next.sequence ?? []).map((item) => ({ ...item, keyId: fixedKeyId })),
         startKeyId: fixedKeyId,
         keyQueue: [fixedKeyId],
+        keyIndex: 0,
       };
       next.startVinylTier = sessionVinylTier(next, mastery);
     }
@@ -3424,11 +3404,6 @@ els.wrapupNext?.addEventListener("click", () => {
   if (next.kind === "lesson") {
     if (next.moduleId) rememberModule(next.moduleId);
     startLesson(next.lessonId);
-    return;
-  }
-  if (next.kind === "apply") {
-    rememberModule(next.moduleId);
-    startApplySequence(next.moduleId);
     return;
   }
   if (next.kind === "application") {

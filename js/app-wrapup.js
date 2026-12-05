@@ -1,6 +1,6 @@
 import { fillMusicLabel } from "./engrave.js";
 import { lessonPassedKeys } from "./medals.js";
-import { lessonById, moduleForLesson } from "./registry.js";
+import { PRACTICE_CATALOG, lessonById, moduleForLesson } from "./registry.js";
 import { currentKeyId, isPracticeLesson, lessonVinylTier, wrapupCopy } from "./session.js";
 
 const TIER_RANK = { black: 0, bronze: 1, silver: 2, gold: 3 };
@@ -17,13 +17,18 @@ export function sessionVinylTier(session, mastery) {
   }
   const lesson = lessonById(session.lessonId);
   const passed = lessonPassedKeys(mastery, lesson.id);
-  if (lesson.chartTimed) return passed.includes(currentKeyId(session)) ? "gold" : "black";
+  if (lesson.chartTimed || lesson.applyLesson) return passed.includes(currentKeyId(session)) ? "gold" : "black";
   return lessonVinylTier(lesson, passed.length);
 }
 
 function sleeveNumber(lesson, session, module) {
   if (lesson.chartTimed) return "03";
-  if (session.applySequence) return "03";
+  if (lesson.applyLesson) {
+    const groups = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === module.id);
+    const groupIndex = groups.findIndex((group) => group.applyLearnLessonId === lesson.id);
+    const gradedPracticeCount = module.lessons.filter((item) => !isPracticeLesson(item)).length;
+    if (groupIndex >= 0) return String(gradedPracticeCount + groupIndex + 1).padStart(2, "0");
+  }
   if (session.sequence) return lesson.kind === "learn" ? "01" : "02";
   if (isPracticeLesson(lesson)) return "Integrate";
   const gradedIndex = module.lessons.filter((item) => !isPracticeLesson(item)).findIndex((item) => item.id === lesson.id);
@@ -32,7 +37,7 @@ function sleeveNumber(lesson, session, module) {
 
 function sleeveCoverTitle(lesson, session) {
   if (lesson.chartTimed) return "Master";
-  if (session.applySequence) return "Learn";
+  if (lesson.applyLesson) return lesson.coverTitle;
   if (session.sequence) return lesson.kind === "learn" ? "Learn" : "Practice";
   if (lesson.kind === "learn") return "Learn";
   if (lesson.kind === "master") return "Master";

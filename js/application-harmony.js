@@ -7,8 +7,10 @@ import {
   chorusChords,
   chordAtBeat,
   displayKey,
+  learnChords,
   shownPc,
   spellChordRoot,
+  spellingRow,
   wrapPc,
 } from "./music.js";
 import {
@@ -588,6 +590,426 @@ export function groupChartApplications(items) {
       heading: GROUP_HEADINGS[family],
       items: buckets.get(family),
     }));
+}
+
+const APPLY_ORDINAL = Object.freeze({
+  1: "root",
+  2: "2nd",
+  3: "3rd",
+  4: "4th",
+  5: "5th",
+  6: "6th",
+  7: "7th",
+});
+
+const APPLY_TENSION_MAP = Object.freeze({
+  major: { 2: "9", 6: "♯11", 9: "13" },
+  minor: { 1: "♭9", 2: "9", 5: "11", 6: "♯11", 8: "♭13", 9: "13", 11: "maj7" },
+  dominant: { 1: "♭9", 2: "9", 3: "♯9", 5: "11", 6: "♯11", 8: "♭13", 9: "13" },
+  halfdim: { 1: "♭9", 2: "9", 5: "11", 8: "♭13" },
+  dim: { 2: "9", 5: "11", 8: "♭13", 11: "maj7" },
+});
+
+const APPLY_TENSION_ORDER = Object.freeze(["♭9", "9", "♯9", "11", "♯11", "♭13", "13", "maj7"]);
+
+function compactApplyChord(text) {
+  let s = String(text ?? "").replace(/[\s\u00A0\u2000-\u200B\u202F\u205F\u3000]+/g, "");
+  s = s.replace(/b13/g, "♭13");
+  s = s.replace(/#11/g, "♯11");
+  s = s.replace(/b9/g, "♭9");
+  s = s.replace(/#9/g, "♯9");
+  s = s.replace(/b5/g, "♭5");
+  s = s.replace(/b6/g, "♭6");
+  s = s.replace(/o7/g, "°7");
+  s = s.replace(/h7/g, "ø7");
+  s = s.replace(/([A-G])b/g, "$1♭");
+  s = s.replace(/([A-G][♭]?)#/g, "$1♯");
+  return s
+    .replace(/maj7/g, "△7")
+    .replace(/mΔ7/g, "−△7")
+    .replace(/m△7/g, "−△7")
+    .replace(/mM7/g, "−△7")
+    .replace(/-M7/g, "−△7")
+    .replace(/Δ7/g, "△7")
+    .replace(/M7/g, "△7")
+    .replace(/m11/g, "−11")
+    .replace(/m7♭5/g, "ø7")
+    .replace(/[−-]7♭5/g, "ø7")
+    .replace(/m♭6/g, "−♭6")
+    .replace(/m7/g, "−7")
+    .replace(/m6/g, "−6")
+    .replace(/m(?![a-zA-Z])/g, "−")
+    .replace(/^([A-G][♭♯]?)-/u, "$1−");
+}
+
+function collapsedApplyChordText(concertKey, displayMode, applicationId) {
+  const names = [];
+  for (const chord of learnChords(concertKey, displayMode, applicationId)) {
+    const name = compactApplyChord(chord.name);
+    if (names.at(-1) !== name) names.push(name);
+  }
+  return names.join(" → ");
+}
+
+function applyShapeLabel(shapeRoot, suffix) {
+  if (suffix === "m") return `${shapeRoot}m`;
+  if (suffix === "m7") return `${shapeRoot}−7`;
+  if (suffix === "m△7") return `${shapeRoot}−△7`;
+  if (suffix === "△7") return `${shapeRoot}△7`;
+  if (suffix === "△♭5") return `${shapeRoot}△7♭5`;
+  if (suffix === "Lyd") return `${shapeRoot} Lyd`;
+  if (suffix === "dom") return `${shapeRoot}7`;
+  if (suffix === "alt") return `${shapeRoot} alt`;
+  if (suffix === "ø7") return `${shapeRoot}ø7`;
+  if (suffix === "°7") return `${shapeRoot}°7`;
+  if (suffix === "°△7") return `${shapeRoot}°△7`;
+  if (suffix === "dim" || suffix === "°") return `${shapeRoot}°`;
+  return shapeRoot;
+}
+
+function applyUpperTensions(variant, event) {
+  const map = APPLY_TENSION_MAP[event?.family];
+  if (!map) return "";
+  const found = new Set();
+  for (const element of variant?.elements ?? []) {
+    if (element.type !== "note") continue;
+    const tension = map[pc(element.interval - event.root)];
+    if (tension) found.add(tension);
+  }
+  return APPLY_TENSION_ORDER.filter((tension) => found.has(tension)).join(", ");
+}
+
+const DEGREE_LETTER_STEPS = Object.freeze({
+  1: 0,
+  "♭2": 1,
+  2: 1,
+  "♭3": 2,
+  3: 2,
+  4: 3,
+  "♯4": 3,
+  "♭5": 4,
+  5: 4,
+  "♭6": 5,
+  6: 5,
+  "♭7": 6,
+  7: 6,
+});
+
+const SPELL_LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
+const SPELL_NATURAL_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const JAZZ_FLAT_ROOTS = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
+const JAZZ_SHARP_ROOTS = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const SHARP_KEY_PCS = new Set([7, 2, 9, 4, 11]);
+
+function accidentalOnLetter(pitchPc, letter) {
+  return ((pc(pitchPc) - SPELL_NATURAL_PC[letter] + 18) % 12) - 6;
+}
+
+function nameFromLetterAcc(letter, acc) {
+  if (acc === 0) return letter;
+  if (acc === 1) return `${letter}♯`;
+  if (acc === -1) return `${letter}♭`;
+  return null;
+}
+
+function preferredRootName(pitchPc, usesFlats) {
+  return (usesFlats ? JAZZ_FLAT_ROOTS : JAZZ_SHARP_ROOTS)[pc(pitchPc)];
+}
+
+function shapeCandidates(shapePc, preferredUsesFlats) {
+  const wrapped = pc(shapePc);
+  const natural = { 0: "C", 2: "D", 4: "E", 5: "F", 7: "G", 9: "A", 11: "B" };
+  if (natural[wrapped]) return [natural[wrapped]];
+  return preferredUsesFlats
+    ? [JAZZ_FLAT_ROOTS[wrapped], JAZZ_SHARP_ROOTS[wrapped]]
+    : [JAZZ_SHARP_ROOTS[wrapped], JAZZ_FLAT_ROOTS[wrapped]];
+}
+
+/** Spell a shape and the chord it sits on so the letter distance is exactly `degreeLabel`. */
+function spellDegreePair(shapePc, chordPc, degreeLabel, preferredUsesFlats) {
+  const steps = DEGREE_LETTER_STEPS[degreeLabel];
+  if (steps == null) return null;
+  for (const shapeName of shapeCandidates(shapePc, preferredUsesFlats)) {
+    const shapeLetter = SPELL_LETTERS.indexOf(shapeName[0]);
+    if (shapeLetter < 0) continue;
+    const letter = SPELL_LETTERS[(shapeLetter - steps + 7) % 7];
+    const acc = accidentalOnLetter(chordPc, letter);
+    if (Math.abs(acc) > 1) continue;
+    const chordRoot = nameFromLetterAcc(letter, acc);
+    if (!chordRoot) continue;
+    return { shapeName, chordRoot };
+  }
+  return null;
+}
+
+function chordSymbolParts(symbol) {
+  const match = String(symbol).match(/^([A-G][♭♯]?)(.*)$/u);
+  if (!match) return null;
+  return { root: match[1], suffix: match[2] };
+}
+
+function headerChordFamily(quality) {
+  if (typeof quality !== "string" || !quality) return "";
+  if (quality === "halfdim7" || quality === "minor7b5") return "halfdim";
+  if (quality.startsWith("diminished")) return "dim";
+  if (quality.startsWith("major")) return "major";
+  if (quality.startsWith("minor")) return "minor";
+  if (quality.startsWith("dominant") && quality !== "dominant7sus") return "dominant";
+  return quality;
+}
+
+const PROGRESSION_LETTER_STEPS = Object.freeze({
+  0: 0,
+  2: 1,
+  5: 3,
+  7: 4,
+  9: 5,
+  11: 6,
+});
+
+const EXTRA_ROOT_CANDIDATES = Object.freeze({
+  0: ["B♯"],
+  4: ["F♭"],
+  5: ["E♯"],
+  11: ["C♭"],
+});
+
+function progressionChordSteps(concertKey, displayMode, applicationId) {
+  const steps = [];
+  for (const chord of learnChords(concertKey, displayMode, applicationId)) {
+    if (chord?.concertRootPc == null || !chord.name || chord.name === "N.C.") continue;
+    const parts = chordSymbolParts(compactApplyChord(chord.name));
+    if (!parts) continue;
+    const shown = shownPc(chord.concertRootPc, displayMode);
+    const prev = steps.at(-1);
+    if (prev && prev.pc === shown && prev.suffix === parts.suffix) continue;
+    steps.push({ pc: shown, suffix: parts.suffix, family: headerChordFamily(chord.quality) });
+  }
+  return steps;
+}
+
+function spellChainFrom(chords, startRoot, usesFlats) {
+  const names = [startRoot];
+  for (let index = 1; index < chords.length; index += 1) {
+    const chord = chords[index];
+    const prevLetter = SPELL_LETTERS.indexOf(names[index - 1][0]);
+    const up = pc(chord.pc - chords[index - 1].pc);
+    const steps = PROGRESSION_LETTER_STEPS[up];
+    if (steps != null && prevLetter >= 0) {
+      const letter = SPELL_LETTERS[(prevLetter + steps) % 7];
+      const acc = accidentalOnLetter(chord.pc, letter);
+      if (Math.abs(acc) > 1) return null;
+      const root = nameFromLetterAcc(letter, acc);
+      if (!root) return null;
+      names.push(root);
+    } else {
+      names.push(preferredRootName(chord.pc, usesFlats));
+    }
+  }
+  return names;
+}
+
+function renderProgression(chords, names) {
+  return names.map((root, index) => `${root}${chords[index].suffix}`).join(" → ");
+}
+
+function forbiddenProgressionCount(text) {
+  return text.match(/A♯△7|D♯△7|G♯△7|E♯|B♯|C♭|F♭/g)?.length ?? 0;
+}
+
+function preferFlatsForProgression(chords, shownKey) {
+  const last = chords.at(-1);
+  let centerPc = shownKey?.pc ?? 0;
+  let centerUsesFlats = Boolean(shownKey?.usesFlats);
+  if (last && (last.family === "major" || last.family === "minor")) {
+    centerPc = last.pc;
+    centerUsesFlats = Boolean(spellingRow(last.pc, last.family).usesFlats);
+  }
+  if (SHARP_KEY_PCS.has(pc(centerPc)) && centerUsesFlats === false) return false;
+  return true;
+}
+
+/** Spell a progression with exact diatonic letter distances whenever a clean jazz spelling exists. */
+function spellProgressionRootNames(chords, shownKey) {
+  if (!chords.length) return [];
+  const preferFlats = preferFlatsForProgression(chords, shownKey);
+  const firstPc = pc(chords[0].pc);
+  const candidates = [
+    ...shapeCandidates(firstPc, preferFlats),
+    ...(EXTRA_ROOT_CANDIDATES[firstPc] ?? []),
+  ];
+  let bestClean = null;
+  let bestCleanScore = Infinity;
+  for (const [candidateIndex, startRoot] of candidates.entries()) {
+    const names = spellChainFrom(chords, startRoot, preferFlats);
+    if (!names) continue;
+    const rendered = renderProgression(chords, names);
+    if (forbiddenProgressionCount(rendered) > 0) continue;
+    const wrongSide = names.filter((name) => (preferFlats ? name.includes("♯") : name.includes("♭"))).length;
+    const score = wrongSide * 4 + candidateIndex;
+    if (score < bestCleanScore) {
+      bestCleanScore = score;
+      bestClean = names;
+    }
+  }
+  if (bestClean) return bestClean;
+  // When no exact-letter chain avoids unusable spellings (e.g., E7→E♭, A7→A♭, B7→B♭ tritone subs),
+  // use clean standard jazz root spellings for each chord.
+  return chords.map((chord) => preferredRootName(chord.pc, preferFlats));
+}
+
+function spellProgressionRoots(chords, shownKey) {
+  if (!chords.length) return "";
+  return renderProgression(chords, spellProgressionRootNames(chords, shownKey));
+}
+
+/**
+ * Reconcile Apply learnChords root spellings so Verovio score <harm> symbols
+ * match the exact enharmonic chord roots shown in the Apply session header.
+ */
+export function reconcileApplyChords(
+  chords,
+  {
+    application,
+    concertKey,
+    displayMode = "concert",
+    definitions = PRACTICE_CATALOG.definitions,
+    licks = LICKS,
+  } = {},
+) {
+  if (!Array.isArray(chords) || !chords.length || !application?.applyLesson || !concertKey) {
+    return chords;
+  }
+  const { definition, variant } = findDefinitionVariant(
+    application.workbookApplicationId,
+    application.workbookVariantId,
+    definitions,
+  );
+  const lick = licks.find((item) => item.id === application.lickId) ?? lickById(application.lickId);
+  const harmony = describeApplicationHarmony({ definition, variant, lick });
+  const shownKey = displayKey(concertKey, displayMode, lick?.keyQuality ?? "minor");
+
+  if ((variant?.pattern?.length ?? 0) === 1) {
+    const event = variant.pattern[0];
+    const offset = pc((harmony.shapeOffset ?? 0) + (application.lickReferenceOffset ?? 0));
+    const sameRoot = pc(offset - event.root) === 0;
+    const showOver = !sameRoot
+      && Boolean(harmony.shapeSuffix)
+      && !String(harmony.top ?? "").startsWith("→");
+    if (!showOver) return chords;
+    const reference = pc(application.lickReferenceOffset ?? 0);
+    const degree = reference !== 0
+      ? semitoneToDegree(pc(offset - event.root), event.family)
+      : harmony.degreeLabel;
+    const shapePc = shownPc(pc(concertKey.pc + offset), displayMode);
+    const firstChord = chords.find((item) => item?.concertRootPc != null);
+    const chordPc = firstChord
+      ? shownPc(firstChord.concertRootPc, displayMode)
+      : shownPc(pc(concertKey.pc + event.root), displayMode);
+    const pair = spellDegreePair(shapePc, chordPc, degree, Boolean(shownKey.usesFlats));
+    if (!pair?.chordRoot) return chords;
+    return chords.map((chord) => (chord?.concertRootPc == null
+      ? chord
+      : { ...chord, displayRoot: pair.chordRoot }));
+  }
+
+  if ((variant?.pattern?.length ?? 0) > 1) {
+    const steps = [];
+    const stepIndexByChord = [];
+    for (const chord of chords) {
+      if (chord?.concertRootPc == null || !chord.name || chord.name === "N.C.") {
+        stepIndexByChord.push(-1);
+        continue;
+      }
+      const parts = chordSymbolParts(compactApplyChord(chord.name));
+      if (!parts) {
+        stepIndexByChord.push(-1);
+        continue;
+      }
+      const shown = shownPc(chord.concertRootPc, displayMode);
+      const prev = steps.at(-1);
+      if (!prev || prev.pc !== shown || prev.suffix !== parts.suffix) {
+        steps.push({ pc: shown, suffix: parts.suffix, family: headerChordFamily(chord.quality) });
+      }
+      stepIndexByChord.push(steps.length - 1);
+    }
+    if (!steps.length) return chords;
+    const names = spellProgressionRootNames(steps, shownKey);
+    return chords.map((chord, index) => {
+      const stepIndex = stepIndexByChord[index];
+      if (stepIndex < 0 || !names[stepIndex]) return chord;
+      return { ...chord, displayRoot: names[stepIndex] };
+    });
+  }
+
+  return chords;
+}
+
+/**
+ * Concrete Apply session title and subtitle for one fixed harmonic idea.
+ * Single-chord ideas name the lick shape against the written chord and the
+ * color tones actually in the line. Progressions name the chord motion.
+ */
+export function formatApplySessionHeader({
+  application,
+  concertKey,
+  displayMode = "concert",
+  definitions = PRACTICE_CATALOG.definitions,
+  licks = LICKS,
+} = {}) {
+  if (!application || !concertKey) return { title: "", subtitle: "" };
+  const { definition, variant } = findDefinitionVariant(
+    application.workbookApplicationId,
+    application.workbookVariantId,
+    definitions,
+  );
+  const lick = licks.find((item) => item.id === application.lickId) ?? lickById(application.lickId);
+  const harmony = describeApplicationHarmony({ definition, variant, lick });
+  const shownKey = displayKey(concertKey, displayMode, lick?.keyQuality ?? "minor");
+  const chordText = collapsedApplyChordText(concertKey, displayMode, application.id);
+  if ((variant?.pattern?.length ?? 0) !== 1) {
+    const steps = (variant?.pattern?.length ?? 0) > 1
+      ? progressionChordSteps(concertKey, displayMode, application.id)
+      : [];
+    return {
+      title: (steps.length ? spellProgressionRoots(steps, shownKey) : "") || chordText,
+      subtitle: definition?.label ?? application.label ?? "",
+    };
+  }
+
+  const event = variant.pattern[0];
+  const offset = pc((harmony.shapeOffset ?? 0) + (application.lickReferenceOffset ?? 0));
+  const sameRoot = pc(offset - event.root) === 0;
+  const showOver = !sameRoot
+    && Boolean(harmony.shapeSuffix)
+    && !String(harmony.top ?? "").startsWith("→");
+  const reference = pc(application.lickReferenceOffset ?? 0);
+  const degree = reference !== 0
+    ? semitoneToDegree(pc(offset - event.root), event.family)
+    : harmony.degreeLabel;
+  let title = chordText;
+  if (showOver) {
+    const shapePc = shownPc(pc(concertKey.pc + offset), displayMode);
+    const chord = learnChords(concertKey, displayMode, application.id)
+      .find((item) => item.concertRootPc != null);
+    const chordPc = chord
+      ? shownPc(chord.concertRootPc, displayMode)
+      : shownPc(pc(concertKey.pc + event.root), displayMode);
+    const pair = spellDegreePair(shapePc, chordPc, degree, Boolean(shownKey.usesFlats));
+    const shapeRoot = pair?.shapeName ?? spellChordRoot(shapePc, shownKey, shownKey.usesFlats);
+    const shapeLabel = applyShapeLabel(shapeRoot, harmony.shapeSuffix);
+    const parts = chordSymbolParts(String(chordText).split(" → ")[0] ?? chordText);
+    const chordRoot = pair?.chordRoot ?? parts?.root ?? "";
+    title = `${shapeLabel} over ${chordRoot}${parts?.suffix ?? ""}`;
+  }
+  const tensions = applyUpperTensions(variant, event);
+  const ordinal = APPLY_ORDINAL[degree] ?? degree;
+  const relation = showOver && ordinal
+    ? `From the ${ordinal}`
+    : (application.showLickReference && sameRoot
+      ? "From the root"
+      : (definition?.label ?? application.label ?? ""));
+  return { title, subtitle: [relation, tensions].filter(Boolean).join(" · ") };
 }
 
 /**

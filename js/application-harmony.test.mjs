@@ -4,12 +4,16 @@ import {
   describeApplicationHarmony,
   describeChartApplicationChoice,
   findDefinitionVariant,
+  formatApplySessionHeader,
   formatSessionApplicationLabel,
   groupChartApplications,
 } from "./application-harmony.js";
 import { transposeToneKey } from "./chord-tones.js";
-import { getKey } from "./music.js";
+import { INSTRUMENTS } from "./instruments.js";
+import { phraseMEI } from "./mei.js";
+import { getKey, wrapPc } from "./music.js";
 import { LICKS, PRACTICE_CATALOG, applicationById, lessonById, lickById } from "./registry.js";
+import { TWELVE_KEY_IDS } from "./session.js";
 
 function chartChoiceInfo(moduleId, chartId, { concertKeyOverride = null, displayMode = "piano" } = {}) {
   const groups = PRACTICE_CATALOG.groups.filter((g) => g.moduleId === moduleId);
@@ -174,6 +178,243 @@ test("Special licks compute accurate relative shapes, degrees, and session label
     formatSessionApplicationLabel(applicationById("minor-home")),
     "Minor home",
   );
+});
+
+function applyHeader(lessonId, keyId, displayMode = "concert") {
+  const lesson = lessonById(lessonId);
+  return formatApplySessionHeader({
+    application: applicationById(lesson.applicationId),
+    concertKey: getKey(keyId),
+    displayMode,
+  });
+}
+
+test("Apply session headers name the concrete relationship and color tones", () => {
+  assert.deepEqual(applyHeader("apply-bb-major-home-learn", "G"), {
+    title: "G over C△7",
+    subtitle: "From the 5th · 9, 13",
+  });
+  assert.deepEqual(applyHeader("apply-bb-minor-home-learn", "G"), {
+    title: "G over D−7",
+    subtitle: "From the 4th · 9, 11, 13",
+  });
+  assert.deepEqual(applyHeader("apply-bb-dominant-learn", "G"), {
+    title: "G7",
+    subtitle: "Dominant seventh · 9, 11",
+  });
+  assert.deepEqual(applyHeader("apply-bb-lydian-major-learn", "G"), {
+    title: "G over F△7♭5",
+    subtitle: "From the 2nd · 9, ♯11, 13",
+  });
+  assert.deepEqual(applyHeader("apply-bb-minor-from-flat-third-learn", "G"), {
+    title: "G over A−7",
+    subtitle: "From the ♭7 · 9, 11",
+  });
+  assert.deepEqual(applyHeader("apply-bb-major-home-learn", "G", "trumpet"), {
+    title: "A over D△7",
+    subtitle: "From the 5th · 9, 13",
+  });
+  assert.deepEqual(applyHeader("apply-bb-minor-home-learn", "G", "trumpet"), {
+    title: "A over E−7",
+    subtitle: "From the 4th · 9, 11, 13",
+  });
+
+  assert.deepEqual(applyHeader("apply-cmar-minor-home-learn", "G"), {
+    title: "G−7",
+    subtitle: "From the root · 9",
+  });
+  assert.deepEqual(applyHeader("apply-lg-lydian-learn", "F"), {
+    title: "F△7♭5",
+    subtitle: "From the root · ♯11",
+  });
+  assert.deepEqual(applyHeader("apply-hsr-dominant-learn", "C"), {
+    title: "Cm over F7",
+    subtitle: "From the 5th · 9, 11, 13",
+  });
+  assert.deepEqual(applyHeader("apply-cbc-dominant-learn", "C"), {
+    title: "G7",
+    subtitle: "From the root · 9, 13",
+  });
+  assert.deepEqual(applyHeader("apply-cbc-minor-ii-learn", "C"), {
+    title: "G7 over D−7",
+    subtitle: "From the 4th · 9, 11",
+  });
+  assert.deepEqual(applyHeader("apply-cbc-major-home-learn", "C"), {
+    title: "G7 over C△7",
+    subtitle: "From the 5th · 9, ♯11, 13",
+  });
+  assert.deepEqual(applyHeader("apply-1235-minor-home-learn", "G"), {
+    title: "G−7",
+    subtitle: "Minor cell · 9",
+  });
+  assert.deepEqual(applyHeader("apply-fe-major-home-learn", "Bb"), {
+    title: "B♭△7",
+    subtitle: "From the root · 9",
+  });
+  assert.deepEqual(applyHeader("apply-fe-ii-v-learn", "Bb"), {
+    title: "C−7 → F7",
+    subtitle: "ii–V enclosure",
+  });
+  assert.deepEqual(applyHeader("apply-tm-ii-v-learn", "G"), {
+    title: "A−7 → D7",
+    subtitle: "ii–V movement",
+  });
+  assert.deepEqual(applyHeader("apply-tpr-ii-v-i-learn", "D"), {
+    title: "E−7 → A7 → D△7",
+    subtitle: "ii–V–I resolution",
+  });
+});
+
+const DEGREE_LETTER_STEPS = {
+  1: 0,
+  "♭2": 1,
+  2: 1,
+  "♭3": 2,
+  3: 2,
+  4: 3,
+  "♯4": 3,
+  "♭5": 4,
+  5: 4,
+  "♭6": 5,
+  6: 5,
+  "♭7": 6,
+  7: 6,
+};
+const APPLY_ORDINAL_DEGREE = {
+  root: "1",
+  "2nd": "2",
+  "3rd": "3",
+  "4th": "4",
+  "5th": "5",
+  "6th": "6",
+  "7th": "7",
+};
+const LETTER_INDEX = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
+const PROGRESSION_FORBIDDEN = /A♯△7|D♯△7|G♯△7|E♯|B♯|C♭|F♭/;
+
+function chordRootToken(symbol) {
+  return String(symbol).match(/[A-G][♭♯]?/u)?.[0] ?? "";
+}
+
+test("Apply headers spell the named degree and keep jazz progression roots", () => {
+  assert.deepEqual(applyHeader("apply-hsr-major-color-learn", "C"), {
+    title: "Cm over E♭△7",
+    subtitle: "From the 6th · 9, 13",
+  });
+  assert.deepEqual(applyHeader("apply-cmar-altered-dominant-learn", "C", "trumpet"), {
+    title: "Dm over C♯7alt",
+    subtitle: "From the ♭2 · ♭9, ♯9, ♭13",
+  });
+  assert.deepEqual(applyHeader("apply-cmar-altered-dominant-learn", "G"), {
+    title: "Gm over F♯7alt",
+    subtitle: "From the ♭2 · ♭9, ♯9, ♭13",
+  });
+  assert.deepEqual(applyHeader("apply-dct-ii-v-i-learn", "C"), {
+    title: "C−7 → F7 → B♭△7",
+    subtitle: "ii–V–I decoration",
+  });
+  assert.deepEqual(applyHeader("apply-ae-major-cell-learn", "C"), {
+    title: "A over C△7",
+    subtitle: "From the 6th · 9",
+  });
+  assert.deepEqual(applyHeader("apply-tisc-dominant-flat-nine-learn", "C"), {
+    title: "C°△7 over D7♭9",
+    subtitle: "From the ♭7 · ♭9, 13",
+  });
+  assert.deepEqual(applyHeader("apply-acvl-passing-diminished-learn", "C"), {
+    title: "Dø7 over F°7",
+    subtitle: "From the 6th · ♭13",
+  });
+  assert.deepEqual(applyHeader("apply-south-of-the-river-opening-lydian-major-learn", "C"), {
+    title: "C△7 over F△7",
+    subtitle: "From the 5th · 9, ♯11",
+  });
+  assert.deepEqual(applyHeader("apply-lg-dominant-learn", "C"), {
+    title: "C Lyd over D7",
+    subtitle: "From the ♭7 · 9, 13",
+  });
+  assert.deepEqual(applyHeader("apply-lg-dominant-learn", "F"), {
+    title: "F Lyd over G7",
+    subtitle: "From the ♭7 · 9, 13",
+  });
+  const minorHome = applyHeader("apply-cbc-minor-home-learn", "C");
+  assert.match(minorHome.subtitle, /9/);
+  assert.match(minorHome.subtitle, /11/);
+  assert.match(minorHome.subtitle, /♯11/);
+  assert.match(minorHome.subtitle, /♭13/);
+  assert.equal(applyHeader("apply-bb-dominant-learn", "G").title, "G7");
+  assert.equal(applyHeader("apply-se-major-targets-learn", "C").title, "C△7");
+  assert.match(applyHeader("apply-se-major-targets-learn", "C").subtitle, /^Major targets/);
+  assert.equal(applyHeader("apply-dlr-tritone-sub-learn", "C", "trumpet").title, "E♭7♯11 → D△7");
+  assert.equal(applyHeader("apply-dlr-tritone-sub-learn", "Eb", "piano").title, "E7♯11 → E♭△7");
+  assert.equal(applyHeader("apply-dlr-backdoor-learn", "Db", "piano").title, "B7 → C♯△7");
+
+  const harmRoots = (lessonId, keyId, displayMode = "piano") => {
+    const lesson = lessonById(lessonId);
+    const inst = INSTRUMENTS.find((item) => item.id === displayMode) ?? INSTRUMENTS[0];
+    const mei = phraseMEI(getKey(keyId), displayMode, lesson.applicationId, inst.clef);
+    return [...mei.matchAll(/<harm\b[^>]*>([\s\S]*?)<\/harm>/g)]
+      .map((match) => match[1].replace(/<[^>]+>/g, "").trim());
+  };
+  assert.deepEqual(harmRoots("apply-hsr-major-color-learn", "C"), ["EbM7"]);
+  assert.deepEqual(harmRoots("apply-dct-ii-v-i-learn", "C"), ["C-7", "F7", "BbM7"]);
+  assert.deepEqual(harmRoots("apply-dlr-tritone-sub-learn", "C", "trumpet"), ["Eb7#11", "DM7"]);
+
+  assert.equal(PRACTICE_CATALOG.applyLessons.length, 166);
+  const modes = INSTRUMENTS.map((instrument) => instrument.id);
+  const NAT_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const PROG_STEPS = { 0: 0, 2: 1, 5: 3, 7: 4, 9: 5, 11: 6 };
+  const rootInfo = (sym) => {
+    const tok = chordRootToken(sym);
+    const acc = tok[1] === "♭" ? -1 : tok[1] === "♯" ? 1 : 0;
+    return { letter: tok[0], pc: wrapPc(NAT_PC[tok[0]] + acc) };
+  };
+  const failures = [];
+  for (const lesson of PRACTICE_CATALOG.applyLessons) {
+    const application = applicationById(lesson.applicationId);
+    const { variant } = findDefinitionVariant(
+      application.workbookApplicationId,
+      application.workbookVariantId,
+    );
+    const multi = (variant?.pattern?.length ?? 0) > 1;
+    for (const keyId of TWELVE_KEY_IDS) {
+      for (const displayMode of modes) {
+        const header = formatApplySessionHeader({
+          application,
+          concertKey: getKey(keyId),
+          displayMode,
+        });
+        const where = `${lesson.id} ${keyId} ${displayMode}`;
+        if (multi) {
+          if (PROGRESSION_FORBIDDEN.test(header.title)) {
+            failures.push(`${where}: ${header.title}`);
+          }
+          const parts = header.title.split(" → ").map(rootInfo);
+          for (let index = 1; index < parts.length; index += 1) {
+            const up = wrapPc(parts[index].pc - parts[index - 1].pc);
+            const want = PROG_STEPS[up];
+            const got = (LETTER_INDEX[parts[index].letter] - LETTER_INDEX[parts[index - 1].letter] + 7) % 7;
+            // Tritone subs resolving onto E♭, A♭, or B♭ use standard jazz enharmonic E7→E♭, A7→A♭, B7→B♭
+            // because exact minor-2nd letter spelling requires F♭/B♭♭/C♭ or D♯△7/G♯△7/A♯△7.
+            const unavoidableTritoneEnharmonic = up === 11 && [3, 8, 10].includes(parts[index].pc) && got === 0;
+            if (want != null && got !== want && !unavoidableTritoneEnharmonic) {
+              failures.push(`${where}: ${header.title} (step ${index}: letter steps ${got}, want ${want})`);
+            }
+          }
+        }
+        if (!header.title.includes(" over ") || !header.subtitle.startsWith("From the ")) continue;
+        const [shape, chord] = header.title.split(" over ");
+        const token = header.subtitle.slice("From the ".length).split(" · ")[0].trim();
+        const degree = APPLY_ORDINAL_DEGREE[token] ?? token;
+        const want = DEGREE_LETTER_STEPS[degree];
+        const got = (LETTER_INDEX[chordRootToken(shape)[0]] - LETTER_INDEX[chordRootToken(chord)[0]] + 7) % 7;
+        if (want == null || got !== want) {
+          failures.push(`${where}: ${header.title} / ${header.subtitle} (letter steps ${got}, want ${want})`);
+        }
+      }
+    }
+  }
+  assert.equal(failures.length, 0, failures.slice(0, 12).join("\n"));
 });
 
 test("groupChartApplications groups Cry Me a River matches by chord family", () => {

@@ -19,7 +19,6 @@ export function createHomeView({
   selectModule,
   openSetup,
   openApplication,
-  startApplySequence = () => {},
   getApplyKeyId = null,
 }) {
   function moduleBanner(module) {
@@ -66,7 +65,7 @@ export function createHomeView({
         `${node.vinylTier} vinyl`,
       ];
     if (node.recommended) bits.push("recommended start");
-    if (node.complete) bits.push(`all ${node.progressUnit ?? "keys"} passed`);
+    if (node.complete && (node.keyTarget ?? 12) > 1) bits.push(`all ${node.progressUnit ?? "keys"} passed`);
     btn.setAttribute("aria-label", bits.join(". "));
 
     const stage = document.createElement("span");
@@ -168,23 +167,28 @@ export function createHomeView({
       : resolveLickKeyId(getPrefs().startKeyId, lick.keyQuality);
     const keys = keysByLesson();
     const practiceDone = practiceNodes.length > 0 && practiceNodes.every((node) => node.complete);
-    const passedCount = applications.filter((group) => keys[group.applyLearnLessonId]?.includes(applyKeyId)).length;
-    const vinylTier = passedCount >= applications.length ? "gold" : passedCount > 0 ? "bronze" : "black";
-    return [{
-      id: `apply-${module.id}-learn`,
-      number: "03",
-      coverTitle: "Learn",
-      title: "Apply over chords",
-      sleeve: "amber",
-      practice: false,
-      keyTarget: applications.length,
-      progressUnit: "ideas",
-      passedCount,
-      complete: passedCount >= applications.length,
-      vinylTier,
-      recommended: practiceDone && passedCount < applications.length,
-      onSelect: () => startApplySequence(module.id),
-    }];
+    let recommendNext = practiceDone;
+    return applications.map((group, index) => {
+      const passedCount = keys[group.applyLearnLessonId]?.includes(applyKeyId) ? 1 : 0;
+      const complete = passedCount >= 1;
+      const recommended = recommendNext && !complete;
+      if (recommended) recommendNext = false;
+      return {
+        id: group.applyLearnLessonId,
+        number: String(practiceNodes.length + index + 1).padStart(2, "0"),
+        coverTitle: group.label,
+        title: `Apply: ${group.label}`,
+        sleeve: group.sleeve,
+        practice: false,
+        keyTarget: 1,
+        progressUnit: "key",
+        passedCount,
+        complete,
+        vinylTier: passedCount >= 1 ? "gold" : "black",
+        recommended,
+        onSelect: () => openSetup(group.applyLearnLessonId),
+      };
+    });
   }
 
   function moduleBlock(module, nodes) {
@@ -202,7 +206,7 @@ export function createHomeView({
         blocks.map((lick) => ({ lick, detail: lick.blockBeats }))));
     }
     const applications = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === module.id);
-    const showApply = module.id !== "chord-tones" && applications.length >= 2;
+    const showApply = module.id !== "chord-tones" && applications.length > 0;
     const practiceNodes = nodes.filter((node) => !node.practice);
     const groups = module.id === "chord-tones"
       ? CHORD_QUALITIES.map((quality) => ({ id: quality.id, title: quality.title, nodes: nodes.filter((node) => lessonById(node.id).chordQuality === quality.id) }))
@@ -227,11 +231,9 @@ export function createHomeView({
       section.setAttribute("aria-labelledby", heading.id);
       section.append(heading, ...group.nodes.map((node, index) => sleeveButton({
         ...node,
-        align: group.id === "apply" && group.nodes.length === 1
-          ? "center"
-          : group.nodes.length === 2
-            ? (index ? "right" : "left")
-            : ["left", "center", "right"][index % 3],
+        align: group.nodes.length === 2
+          ? (index ? "right" : "left")
+          : ["left", "center", "right"][index % 3],
         coverTitle: node.onSelect
           ? node.coverTitle
           : (node.practice ? node.coverTitle : (lessonById(node.id).kind === "learn" ? "Learn" : "Master")),

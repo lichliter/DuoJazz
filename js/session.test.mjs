@@ -1147,11 +1147,12 @@ test("wrapupNextLesson routes Learn -> Master -> Integrate (not next lick), plus
   assert.equal(learnNext.lessonId, "master-lick");
   assert.equal(learnNext.label, "Next lesson · Master");
 
-  // Mastering a multi-idea lick offers Apply, not the next lick in rotation.
+  // Mastering a lick opens the first Apply idea, not the next lick in rotation.
   const masterNext = wrapupNextLesson(createSession({ lessonId: "master-lick" }), { rotationLickIds: rotation });
-  assert.equal(masterNext.kind, "apply");
+  assert.equal(masterNext.kind, "lesson");
+  assert.equal(masterNext.lessonId, "apply-cmar-minor-home-learn");
   assert.equal(masterNext.moduleId, "cmar");
-  assert.equal(masterNext.label, "Next lesson · Apply");
+  assert.equal(masterNext.label, "Next lesson · Apply: Minor home");
 
   const integrateNext = wrapupNextLesson(createSession({ lessonId: "integrate-minor-home" }), { rotationLickIds: rotation });
   assert.equal(integrateNext.kind, "application");

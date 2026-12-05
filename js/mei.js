@@ -3,6 +3,7 @@
  * Lesson data, spots, and audio are unchanged.
  */
 
+import { reconcileApplyChords } from "./application-harmony.js";
 import {
   BEATS_PER_BAR,
   DEFAULT_APPLICATION_ID,
@@ -493,7 +494,7 @@ export function wrapCueLines(text, width = 16) {
 
 function harmXml(ctx, chord, tstamp) {
   const id = nextId(ctx, "h");
-  const name = chordSymbolName(
+  const rawName = chordSymbolName(
     ctx.concertKey,
     chord.intervalFromTonic,
     chord.quality,
@@ -503,6 +504,9 @@ function harmXml(ctx, chord, tstamp) {
     chord.usesFlats,
     chord.spellFrom,
   );
+  const name = chord.displayRoot
+    ? rawName.replace(/^[A-G][♭♯b#]?/u, chord.displayRoot)
+    : rawName;
   return `<harm xml:id="${id}" place="above" staff="1" tstamp="${tstamp}">${literalRend(name)}</harm>`;
 }
 
@@ -609,9 +613,13 @@ function renderFormMei({
   ctx.showNoteNames = showNoteNames;
   const form = formForApplication(applicationId);
   const isolatedCell = isolated && (mode === "phrase" || mode === "chords");
-  const chords = isolatedCell
+  const app = applicationById(applicationId);
+  const rawChords = isolatedCell
     ? learnChords(concertKey, displayMode, applicationId)
     : chorusChords(concertKey, displayMode, applicationId);
+  const chords = isolatedCell && app?.applyLesson
+    ? reconcileApplyChords(rawChords, { application: app, concertKey, displayMode })
+    : rawChords;
   ctx.chords = chords;
   const barCount = isolatedCell
     ? Math.max(1, Math.ceil(learnBeatsFor(applicationId) / BEATS_PER_BAR))
