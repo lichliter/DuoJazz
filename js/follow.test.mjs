@@ -6,10 +6,12 @@ import { createSession, currentKeyId, sessionKeyQuality, TWELVE_KEY_IDS } from "
 import { addTone, rms, yinPitch } from "./sound-yin.js";
 import {
   AMP_FLOOR,
+  APPLY_MATCH_COOLDOWN_MS,
   CONFIDENCE_MIN,
   FOLLOW_CENTS,
   NOISE_RATIO,
   NO_SOUND_MS,
+  REATTACK_GAP_MS,
   SILENCE_MS,
   SLIGHT_OFF_CENTS,
   SUSTAIN_MS,
@@ -17,6 +19,7 @@ import {
   VOICED_MAX_HZ,
   VOICED_MIN_HZ,
   classifyPitchFailure,
+  createApplySpotter,
   createFollower,
   octaveModeForLesson,
   debugTextForKey,
@@ -26,7 +29,9 @@ import {
   matchPitch,
   noteName,
   runFollower,
+  stepApplySpotter,
   stepFollower,
+  tickApplySpotter,
   tickFollower,
 } from "./follow.js";
 
@@ -875,4 +880,510 @@ test("formatFailureFeedback respects written transposition and hides target note
   });
   assert.equal(timedOut.noteText, "");
   assert.equal(timedOut.verdictText, "No sound heard");
+});
+
+function driveSpotter(expected, frames, options) {
+  let state = createApplySpotter(expected, frames[0]?.t ?? 0, options);
+  const hits = [];
+  for (const frame of frames) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (!result.matched && !state.awaitRelease) {
+      assert.equal(state.follower.ended, false);
+      assert.equal(state.follower.reason, null);
+    }
+    if (result.matched) hits.push(result.hits);
+  }
+  return { state, hits };
+}
+
+test("Apply spotter resets through improvised wrong notes and catches note 0 on that frame", () => {
+  let state = createApplySpotter([60, 64, 67], 0);
+  for (let t = 0; t < 80; t += 20) {
+    state = stepApplySpotter(state, { t, hz: 0, amp: 0.0002, confidence: 0.1 }).state;
+  }
+  const noise = state.follower.noise;
+  assert.ok(noise.length > 0);
+  let sawRestep = false;
+  const frames = [
+    ...tone(60, 100),
+    ...tone(64, 300),
+    ...tone(60, 500, 320),
+    ...tone(64, 860),
+    ...tone(67, 1060),
+  ];
+  const hits = [];
+  for (const frame of frames) {
+    const before = state.follower;
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) assert.equal(state.awaitRelease, true);
+    if (!result.matched && !state.awaitRelease) {
+      assert.equal(state.follower.ended, false);
+      assert.equal(state.follower.reason, null);
+    }
+    if (result.matched) hits.push(result.hits);
+    if (before.reason === "wrong" && state.follower !== before && state.follower.started) {
+      sawRestep = true;
+      assert.equal(state.follower.lastVoicedT, frame.t);
+      assert.equal(state.follower.noise, noise);
+      assert.equal(state.noise, noise);
+      assert.ok(state.follower.heard.some((row) => row.index === 0));
+    }
+  }
+  assert.equal(sawRestep, true);
+  assert.deepEqual(hits, [1]);
+  assert.equal(state.hits, 1);
+  assert.equal(state.awaitRelease, true);
+  assert.equal(state.follower.passed, true);
+});
+
+test("Apply spotter silence and timeout rearm without a failure", () => {
+  let state = createApplySpotter([60, 64], 0);
+  for (const frame of tone(60, 0, 40)) state = stepApplySpotter(state, frame).state;
+  const noise = state.follower.noise;
+  const silenced = stepApplySpotter(state, { t: 40 + SILENCE_MS, hz: 0, amp: 0, confidence: 0 });
+  state = silenced.state;
+  assert.equal(silenced.matched, false);
+  assert.equal(state.hits, 0);
+  assert.equal(state.follower.ended, false);
+  assert.equal(state.follower.reason, null);
+  assert.equal(state.follower.noise, noise);
+
+  const timed = tickApplySpotter(state, state.follower.origin + NO_SOUND_MS);
+  state = timed.state;
+  assert.equal(timed.matched, false);
+  assert.equal(state.follower.ended, false);
+  assert.equal(state.follower.reason, null);
+  assert.equal(state.follower.noise, noise);
+  assert.equal(state.hits, 0);
+
+  const fresh = tickApplySpotter(createApplySpotter([60, 64], 0), NO_SOUND_MS);
+  assert.equal(fresh.matched, false);
+  assert.equal(fresh.state.follower.ended, false);
+  assert.equal(fresh.state.follower.reason, null);
+  const again = driveSpotter([60, 64], [
+    ...tone(60, 20),
+    ...tone(64, 220),
+  ]);
+  assert.deepEqual(again.hits, [1]);
+  let resumed = fresh.state;
+  const resumedHits = [];
+  for (const frame of [...tone(60, resumed.follower.origin + 20), ...tone(64, resumed.follower.origin + 220)]) {
+    const result = stepApplySpotter(resumed, frame);
+    resumed = result.state;
+    if (result.matched) resumedHits.push(result.hits);
+  }
+  assert.deepEqual(resumedHits, [1]);
+});
+
+test("Apply spotter holds a ringing final pitch-class and counts the next clean phrase", () => {
+  const phrase = [60, 64, 48];
+  const first = driveSpotter(phrase, [
+    ...tone(60, 0),
+    ...tone(64, 200),
+    ...tone(48, 400),
+  ]);
+  assert.deepEqual(first.hits, [1]);
+  let state = first.state;
+  assert.equal(state.awaitRelease, true);
+  assert.equal(state.releaseMidi, 48);
+  const matchedAt = state.matchAt;
+  const hold = [];
+  for (let t = 520; t <= matchedAt + APPLY_MATCH_COOLDOWN_MS + 180; t += 20) {
+    hold.push({ t, hz: hzFromMidi(48), amp: 0.25 });
+  }
+  for (const frame of hold) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    assert.equal(result.matched, false);
+    assert.equal(state.hits, 1);
+    assert.equal(state.awaitRelease, true);
+    assert.equal(state.follower.passed, true);
+    assert.equal(state.follower.heard.length, phrase.length);
+  }
+  const releaseAt = hold.at(-1).t + REATTACK_GAP_MS + 10;
+  const released = stepApplySpotter(state, { t: releaseAt, hz: 0, amp: 0, confidence: 0 });
+  state = released.state;
+  assert.equal(released.matched, false);
+  assert.equal(state.awaitRelease, false);
+  assert.equal(state.hits, 1);
+  assert.equal(state.follower.ended, false);
+  const second = [];
+  let hits = state.hits;
+  for (const frame of [
+    ...tone(60, releaseAt + 40),
+    ...tone(64, releaseAt + 240),
+    ...tone(48, releaseAt + 440),
+  ]) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) {
+      hits = result.hits;
+      second.push(result.hits);
+    }
+  }
+  assert.deepEqual(second, [2]);
+  assert.equal(hits, 2);
+  assert.equal(state.awaitRelease, true);
+});
+
+test("Apply spotter matches one consistent octave shift and ignores a mixed one", () => {
+  const shifted = driveSpotter([60, 64, 67], [
+    ...tone(72, 0),
+    ...tone(76, 200),
+    ...tone(79, 400),
+  ]);
+  assert.deepEqual(shifted.hits, [1]);
+  assert.equal(shifted.state.follower.octaveShift, 12);
+
+  let state = createApplySpotter([60, 64, 67], 0);
+  assert.equal(state.octave, "any");
+  assert.equal(state.follower.octave, "any");
+  for (const frame of [...tone(72, 0, 160), ...tone(64, 200, 200)]) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    assert.equal(result.matched, false);
+    assert.equal(state.follower.ended, false);
+  }
+  assert.equal(state.hits, 0);
+  const recovered = [];
+  for (const frame of [...tone(48, 500), ...tone(52, 700), ...tone(55, 900)]) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) recovered.push(result.hits);
+  }
+  assert.deepEqual(recovered, [1]);
+  assert.equal(state.follower.octaveShift, -12);
+
+  const written = createApplySpotter([60, 64], 0, { octave: "written" });
+  assert.equal(written.follower.octave, "written");
+  let writtenState = written;
+  for (const frame of [...tone(72, 0, 200), ...tone(76, 220, 200)]) {
+    const result = stepApplySpotter(writtenState, frame);
+    writtenState = result.state;
+    assert.equal(result.matched, false);
+    assert.equal(writtenState.hits, 0);
+    assert.equal(writtenState.follower.ended, false);
+  }
+});
+
+function breadButterMidis() {
+  const session = createSession({
+    lessonId: "apply-bb-major-home-learn",
+    startKeyId: "G",
+    keyMode: "one",
+  });
+  return expectedNotesFor(session).map((note) => note.midi);
+}
+
+function heldNotes(midis, start, noteMs, { amp = 0.25, step = 20 } = {}) {
+  const frames = [];
+  for (let index = 0; index < midis.length; index += 1) {
+    const at = start + index * noteMs;
+    const hz = hzFromMidi(midis[index]);
+    for (let t = at; t < at + noteMs; t += step) {
+      frames.push({ t, hz, amp, confidence: 0.95 });
+    }
+  }
+  return frames;
+}
+
+test("a decaying Bread and Butter final note does not become the next opening note", () => {
+  const midis = breadButterMidis();
+  const phrase = heldNotes(midis, 0, 120);
+  let state = createApplySpotter(midis, 0);
+  const hits = [];
+  for (const frame of phrase) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1]);
+  assert.equal(state.awaitRelease, true);
+  assert.equal(state.releaseMidi, midis.at(-1));
+  const decayAmp = state.releaseAmp * 0.4;
+  assert.ok(decayAmp <= state.releaseAmp);
+  assert.ok(decayAmp > AMP_FLOOR);
+  let t = phrase.at(-1).t;
+  const decayUntil = state.matchAt + APPLY_MATCH_COOLDOWN_MS + 200;
+  while (t < decayUntil) {
+    t += 20;
+    const result = stepApplySpotter(state, {
+      t,
+      hz: hzFromMidi(midis.at(-1)),
+      amp: decayAmp,
+      confidence: 0.95,
+    });
+    state = result.state;
+    assert.equal(result.matched, false);
+    assert.equal(state.hits, 1);
+    assert.equal(state.awaitRelease, true);
+    assert.equal(state.follower.passed, true);
+  }
+  for (const frame of heldNotes(midis.slice(1), t + 20, 120)) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1]);
+});
+
+test("a 20 ms octave flicker does not release an Apply phrase or score a false repeat", () => {
+  const midis = breadButterMidis();
+  const phrase = heldNotes(midis, 0, 120);
+  let state = createApplySpotter(midis, 0);
+  const hits = [];
+  for (const frame of phrase) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1]);
+  const finalHz = hzFromMidi(midis.at(-1));
+  let t = phrase.at(-1).t;
+  const flickerAt = state.matchAt + APPLY_MATCH_COOLDOWN_MS + 40;
+  while (t + 20 < flickerAt) {
+    t += 20;
+    const result = stepApplySpotter(state, { t, hz: finalHz, amp: 0.25, confidence: 0.95 });
+    state = result.state;
+    assert.equal(state.awaitRelease, true);
+    assert.equal(state.hits, 1);
+  }
+  t += 20;
+  const flicker = stepApplySpotter(state, {
+    t,
+    hz: hzFromMidi(midis.at(-1) + 12),
+    amp: 0.25,
+    confidence: 0.95,
+  });
+  state = flicker.state;
+  assert.equal(flicker.matched, false);
+  assert.equal(state.awaitRelease, true);
+  assert.equal(state.hits, 1);
+  for (let i = 0; i < 10; i += 1) {
+    t += 20;
+    const result = stepApplySpotter(state, { t, hz: finalHz, amp: 0.25, confidence: 0.95 });
+    state = result.state;
+    assert.equal(result.matched, false);
+    assert.equal(state.awaitRelease, true);
+    assert.equal(state.hits, 1);
+    assert.equal(state.follower.passed, true);
+  }
+  for (const frame of heldNotes(midis.slice(1), t + 20, 120)) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1]);
+});
+
+test("back-to-back Bread and Butter phrases at 120 ms per note both count", () => {
+  const midis = breadButterMidis();
+  const noteMs = 120;
+  const played = driveSpotter(midis, [
+    ...heldNotes(midis, 0, noteMs),
+    ...heldNotes(midis, midis.length * noteMs, noteMs),
+  ]);
+  assert.deepEqual(played.hits, [1, 2]);
+  assert.equal(played.state.hits, 2);
+});
+
+test("restarting Bread and Butter after two notes keeps the new opening note", () => {
+  const midis = breadButterMidis();
+  const noteMs = 160;
+  const played = driveSpotter(midis, [
+    ...heldNotes(midis.slice(0, 2), 0, noteMs),
+    ...heldNotes(midis, 2 * noteMs, noteMs),
+  ]);
+  assert.deepEqual(played.hits, [1]);
+  assert.equal(played.state.hits, 1);
+});
+
+test("a one-note Apply phrase waits for a real re-attack", () => {
+  const phrase = heldNotes([60], 0, 120);
+  let state = createApplySpotter([60], 0);
+  const hits = [];
+  for (const frame of phrase) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1]);
+  let t = phrase.at(-1).t;
+  const ringUntil = state.matchAt + APPLY_MATCH_COOLDOWN_MS + 120;
+  while (t < ringUntil) {
+    t += 20;
+    const result = stepApplySpotter(state, { t, hz: hzFromMidi(60), amp: 0.25, confidence: 0.95 });
+    state = result.state;
+    assert.equal(result.matched, false);
+    assert.equal(state.hits, 1);
+    assert.equal(state.awaitRelease, true);
+  }
+  const decayAmp = state.releaseAmp * 0.4;
+  assert.ok(decayAmp <= state.releaseAmp);
+  const decayUntil = t + 200;
+  while (t < decayUntil) {
+    t += 20;
+    const result = stepApplySpotter(state, { t, hz: hzFromMidi(60), amp: decayAmp, confidence: 0.95 });
+    state = result.state;
+    assert.equal(result.matched, false);
+    assert.equal(state.hits, 1);
+    assert.equal(state.awaitRelease, true);
+  }
+  for (const frame of heldNotes([60], t + 20, 120)) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1, 2]);
+});
+
+test("a 40 ms delayed voiced callback on the held final note does not score a false repeat", () => {
+  const midis = breadButterMidis();
+  const phrase = heldNotes(midis, 0, 120);
+  let state = createApplySpotter(midis, 0);
+  const hits = [];
+  for (const frame of phrase) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1]);
+  assert.equal(state.awaitRelease, true);
+  // Single 40 ms callback jitter on the same ringing final G (every frame voiced, no silence).
+  let t = phrase.at(-1).t + 40;
+  const finalHz = hzFromMidi(midis.at(-1));
+  for (let i = 0; i < 6; i += 1) {
+    const result = stepApplySpotter(state, { t, hz: finalHz, amp: 0.25, confidence: 0.95 });
+    state = result.state;
+    assert.equal(result.matched, false);
+    assert.equal(state.awaitRelease, true);
+    t += 20;
+  }
+  // Playing only notes 2–8 in the upper octave must not count as hit 2.
+  const upperTail = midis.slice(1).map((midi) => midi + 12);
+  for (const frame of heldNotes(upperTail, t, 120)) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1]);
+});
+
+test("a decaying final note preserves its attack peak and confirmation-frame dip for immediate re-attack", () => {
+  const hz = hzFromMidi(60);
+  let state = createApplySpotter([60], 0);
+  const hits = [];
+  // Attack peaks at 0.24, then decays to 0.08 by confirmation (t = 80 ms).
+  const onset = [
+    { t: 0, hz, amp: 0.24, confidence: 0.95 },
+    { t: 20, hz, amp: 0.20, confidence: 0.95 },
+    { t: 40, hz, amp: 0.14, confidence: 0.95 },
+    { t: 60, hz, amp: 0.10, confidence: 0.95 },
+    { t: 80, hz, amp: 0.08, confidence: 0.95 },
+  ];
+  for (const frame of onset) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1]);
+  assert.equal(state.releaseAmp, 0.12);
+  assert.equal(state.sawRelease, true);
+  // Immediate fresh attack at 0.22 right after the 0.08 confirmation frame must count hit 2.
+  const reattack = [
+    { t: 100, hz, amp: 0.22, confidence: 0.95 },
+    { t: 120, hz, amp: 0.22, confidence: 0.95 },
+    { t: 140, hz, amp: 0.22, confidence: 0.95 },
+    { t: 160, hz, amp: 0.22, confidence: 0.95 },
+    { t: 180, hz, amp: 0.22, confidence: 0.95 },
+  ];
+  for (const frame of reattack) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1, 2]);
+});
+
+test("a loud penultimate note does not raise the final note's release threshold", () => {
+  const midis = breadButterMidis();
+  const noteMs = 120;
+  const frames = [];
+  let cursor = 0;
+  for (let i = 0; i < midis.length; i += 1) {
+    const amp = i === midis.length - 2 ? 0.50 : i === midis.length - 1 ? 0.12 : 0.25;
+    for (let dt = 0; dt < noteMs; dt += 20) {
+      frames.push({ t: cursor + dt, hz: hzFromMidi(midis[i]), amp, confidence: 0.95 });
+    }
+    cursor += noteMs;
+  }
+  let state = createApplySpotter(midis, 0);
+  const hits = [];
+  for (const frame of frames) {
+    const result = stepApplySpotter(state, frame);
+    state = result.state;
+    if (result.matched) hits.push(result.hits);
+  }
+  assert.deepEqual(hits, [1]);
+  assert.equal(state.releaseAmp, 0.06);
+  // Dip to 0.04 on the final G, then re-attack at 0.14 into a full upper-octave repeat.
+  const dip = { t: cursor, hz: hzFromMidi(midis.at(-1)), amp: 0.04, confidence: 0.95 };
+  state = stepApplySpotter(state, dip).state;
+  cursor += 20;
+  const upperRepeat = midis.map((midi) => midi + 12);
+  for (const midi of upperRepeat) {
+    for (let dt = 0; dt < noteMs; dt += 20) {
+      const result = stepApplySpotter(state, { t: cursor + dt, hz: hzFromMidi(midi), amp: 0.14, confidence: 0.95 });
+      state = result.state;
+      if (result.matched) hits.push(result.hits);
+    }
+    cursor += noteMs;
+  }
+  assert.deepEqual(hits, [1, 2]);
+});
+
+test("restarting Tenor Madness an octave lower when note 0 matches the next expected note still scores", () => {
+  const tmMidis = [69, 64, 60, 57, 60, 62, 63, 64, 60, 62, 64, 67, 65];
+  const lower = tmMidis.map((midi) => midi - 12);
+  const noteMs = 120;
+  const played = driveSpotter(tmMidis, [
+    ...heldNotes(tmMidis.slice(0, 3), 0, noteMs),
+    ...heldNotes(lower, 3 * noteMs, noteMs),
+  ]);
+  assert.deepEqual(played.hits, [1]);
+  assert.equal(played.state.hits, 1);
+
+  const nested = driveSpotter(tmMidis, [
+    ...heldNotes([81, 69, 64, 60], 0, noteMs),
+    ...heldNotes(lower, 4 * noteMs, noteMs),
+  ]);
+  assert.deepEqual(nested.hits, [1]);
+  assert.equal(nested.state.hits, 1);
+});
+
+test("long phrases with repeated opening pitch classes keep the advancing restart shadow", () => {
+  const boMidis = [55, 60, 62, 63, 64, 65, 66, 67, 64, 65, 67, 65, 64, 60, 57, 55, 60];
+  const upper = boMidis.map((midi) => midi + 12);
+  const noteMs = 120;
+  const played = driveSpotter(boMidis, [
+    ...heldNotes(boMidis.slice(0, 16), 0, noteMs),
+    ...heldNotes(upper, 16 * noteMs, noteMs),
+  ]);
+  assert.deepEqual(played.hits, [1]);
+  assert.equal(played.state.hits, 1);
+});
+
+test("restarting Bread and Butter in another octave at 120 ms per note registers hits cleanly", () => {
+  const midis = breadButterMidis();
+  const upper = midis.map((midi) => midi + 12);
+  const noteMs = 120;
+  const played = driveSpotter(midis, [
+    ...heldNotes(midis.slice(0, 2), 0, noteMs),
+    ...heldNotes(upper, 2 * noteMs, noteMs),
+    ...heldNotes(upper, (2 + upper.length) * noteMs, noteMs),
+  ]);
+  assert.deepEqual(played.hits, [1, 2]);
+  assert.equal(played.state.hits, 2);
 });

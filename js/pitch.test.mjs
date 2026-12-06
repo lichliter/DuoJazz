@@ -413,4 +413,20 @@ test('quiet confident horn frames are captured while low-confidence noise is ign
   monitor.handleFrame({ hz: 440, amp: 0.004, confidence: 0.95 });
   assert.equal(monitor.observations.length, 1);
 });
+
+test('Apply can turn observation recording off without losing graded takes', () => {
+  const monitor = new PitchMonitor();
+  assert.equal(monitor.recordObservations, true);
+  monitor.state = 'listening';
+  monitor.handleFrame({ hz: 440, amp: 0.2, confidence: 0.95 });
+  assert.equal(monitor.observations.length, 1);
+  monitor.recordObservations = false;
+  monitor.handleFrame({ hz: 442, amp: 0.2, confidence: 0.95 });
+  assert.equal(monitor.observations.length, 1);
+  monitor.stop();
+  assert.equal(monitor.recordObservations, true);
+  monitor.state = 'listening';
+  monitor.handleFrame({ hz: 444, amp: 0.2, confidence: 0.95 });
+  assert.equal(monitor.observations.length, 2);
+});
 });

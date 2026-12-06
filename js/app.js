@@ -130,7 +130,7 @@ import { setupLibraryPreview } from "./library-preview.js";
 import { transposeToneKey } from "./chord-tones.js";
 import { setupPracticeUI } from "./practice-ui.js";
 import { GRADED_CARDS, chartPassFeedback, expectedNotesFor, finishCard, gradeSession, hasPitchTake } from "./grade.js";
-import { createFollower, debugTextForKey, describeAttempt, formatFailureFeedback, formatLiveLine, octaveModeForLesson, stepFollower, tickFollower } from "./follow.js";
+import { createApplySpotter, createFollower, debugTextForKey, describeAttempt, formatFailureFeedback, formatLiveLine, octaveModeForLesson, stepApplySpotter, stepFollower, tickApplySpotter, tickFollower } from "./follow.js";
 import {
   CELEBRATE_MS,
   READ_MS,
@@ -209,6 +209,7 @@ let lastRenderedCueSeq = 0;
 let rapidPhase = "idle";
 let hearDemo = false;
 let attempt = null;
+let applySpotter = null;
 let attemptTimer = null;
 let feedbackTimer = null;
 let finishing = false;
@@ -290,6 +291,10 @@ function isChartLearn() {
   if (!session) return false;
   const lesson = lessonById(session.lessonId);
   return Boolean(lesson.chartId && lesson.kind === "learn");
+}
+
+function isApplySession(target = session) {
+  return Boolean(target && lessonById(target.lessonId)?.applyLesson);
 }
 const tabScroll = { licks: 0, charts: 0, settings: 0 };
 
@@ -386,7 +391,9 @@ function halt({ keepMic = false } = {}) {
     closeTakeRecorder(takeLog);
   }
   attempt = null;
+  applySpotter = null;
   monitor.onFrame = () => {};
+  monitor.recordObservations = true;
   transport.stop();
   if (!keepMic) {
     monitor.holdSignal = false;
@@ -568,14 +575,34 @@ function renderCue() {
     renderFailedNote();
     return;
   }
+  if (current.kind === "check") {
+    const text = current.text ?? "✓";
+    line.dataset.kind = "check";
+    delete line.dataset.tone;
+    if (main) main.textContent = text;
+    if (hint) {
+      hint.hidden = !current.hint;
+      hint.textContent = current.hint ?? "";
+    }
+    line.setAttribute("aria-label", current.ariaLabel ?? (current.text || "Pass"));
+    if (current.seq && current.seq !== lastRenderedCueSeq) {
+      lastRenderedCueSeq = current.seq;
+      line.classList.remove("grade-flash");
+      void line.offsetWidth;
+      line.classList.add("grade-flash");
+    }
+    syncGradeSlot();
+    renderFailedNote();
+    return;
+  }
   line.dataset.kind = current.kind;
   delete line.dataset.tone;
-  if (main) main.textContent = current.kind === "check" ? "✓" : "Try again";
+  if (main) main.textContent = "Try again";
   if (hint) {
     hint.hidden = !current.hint;
     hint.textContent = current.hint ?? "";
   }
-  line.setAttribute("aria-label", current.kind === "check" ? "Pass" : `Try again. ${current.hint ?? ""}`.trim());
+  line.setAttribute("aria-label", `Try again. ${current.hint ?? ""}`.trim());
   syncGradeSlot();
   renderFailedNote();
 }
@@ -948,6 +975,7 @@ async function beginListening() {
   clearMasteryPreview();
   if (isTimedChart() || (isChartLearn() && prefs.auto !== false)) return beginTimedChart();
   if (isPracticeLesson(session.lessonId)) return beginPracticeLoop();
+  if (isApplySession(session)) return beginApplyLoop();
   const generation = startGen + 1;
   startGen = generation;
   finishing = false;
@@ -958,6 +986,7 @@ async function beginListening() {
   renderCelebrate();
   attempt = null;
   monitor.holdSignal = true;
+  monitor.recordObservations = true;
   monitor.now = () => performance.now();
   monitor.onFrame = (frame) => {
     if (generation !== startGen || rapidPhase !== "listening" || !attempt || attempt.ended) return;
@@ -1085,6 +1114,134 @@ function resetPitchTake() {
   clearGradeLine();
 }
 
+function applyMicBlocked() {
+  return monitor.state === "denied"
+    || monitor.state === "unsupported"
+    || monitor.state === "no-mic"
+    || monitor.state === "mic-busy";
+}
+
+function detachApplyMic() {
+  monitor.onFrame = () => {};
+  monitor.holdSignal = false;
+  monitor.recordObservations = true;
+  monitor.observations = [];
+  monitor.stop();
+  clearRapidTimers();
+  applySpotter = null;
+}
+
+function applyLoopLive(generation) {
+  return generation === startGen && isApplySession(session) && rapidPhase === "listening";
+}
+
+async function attachApplyMic(generation) {
+  if (!applyLoopLive(generation)) return;
+  let micReady = false;
+  try {
+    if (monitor.isLive() && monitor.processing === false) monitor.reset();
+    else await monitor.start(transport.ctx, { processing: false });
+    if (!applyLoopLive(generation)) return;
+    micReady = monitor.isLive() && monitor.state !== "interrupted" && !applyMicBlocked();
+  } catch {
+    if (!applyLoopLive(generation)) return;
+    micReady = false;
+  }
+  if (!applyLoopLive(generation)) return;
+  if (!micReady) {
+    detachApplyMic();
+    renderMic();
+    return;
+  }
+  monitor.holdSignal = true;
+  monitor.recordObservations = false;
+  monitor.observations = [];
+  monitor.reset();
+  applySpotter = createApplySpotter(
+    expectedNotesFor(session).map((note) => note.midi),
+    performance.now(),
+  );
+  monitor.onFrame = (frame) => {
+    if (generation !== startGen || rapidPhase !== "listening" || !applySpotter) return;
+    const result = stepApplySpotter(applySpotter, frame);
+    applySpotter = result.state;
+    if (result.matched) noteApplyHit(generation, result.hits);
+  };
+  attemptTimer = window.setInterval(() => {
+    if (generation !== startGen || rapidPhase !== "listening" || !applySpotter) return;
+    const result = tickApplySpotter(applySpotter, performance.now());
+    applySpotter = result.state;
+    if (result.matched) noteApplyHit(generation, result.hits);
+  }, 50);
+}
+
+function noteApplyHit(generation, hits) {
+  if (generation !== startGen || !isApplySession(session) || rapidPhase !== "listening") return;
+  transport.playSuccessDing();
+  recordPassIfNeeded({ passed: true });
+  const repeat = hits > 1;
+  cue = {
+    kind: "check",
+    keyToken: sessionKeyToken(session),
+    seq: ++cueSeq,
+    text: repeat ? `You got it! ×${hits}` : "You got it!",
+    ariaLabel: repeat ? `You got it! ${hits} times` : "You got it!",
+  };
+  renderCue();
+}
+
+async function beginApplyLoop() {
+  if (!session || session.screen !== "session" || session.demo || !isApplySession(session)) return;
+  const generation = startGen + 1;
+  startGen = generation;
+  finishing = false;
+  clearRapidTimers();
+  sessionShot = null;
+  cue = null;
+  audioError = "";
+  attempt = null;
+  applySpotter = null;
+  monitor.onFrame = () => {};
+  monitor.holdSignal = false;
+  rapidPhase = "listening";
+  renderCue();
+  renderPrimary();
+  try {
+    await transport.ensure();
+    if (!applyLoopLive(generation)) return;
+    const prepared = await transport.prepareBacking({ sampleSet: "piano" });
+    if (!applyLoopLive(generation)) return;
+    audioNotice = prepared.status === "fallback" ? (prepared.notice ?? "") : "";
+    const config = recordBackingConfig(session);
+    recordBacking = true;
+    const micTask = attachApplyMic(generation);
+    await transport.start(config, { resume: false });
+    if (!applyLoopLive(generation)) {
+      if (generation === startGen) {
+        recordBacking = false;
+        transport.stop();
+      }
+      await micTask;
+      return;
+    }
+    await micTask;
+  } catch {
+    if (generation !== startGen) return;
+    recordBacking = false;
+    transport.stop();
+    audioError = "Audio failed to load.";
+    rapidPhase = "idle";
+    applySpotter = null;
+    clearRapidTimers();
+    monitor.onFrame = () => {};
+    monitor.holdSignal = false;
+    monitor.recordObservations = true;
+    monitor.stop();
+    renderMeter();
+    renderPrimary();
+  }
+}
+
 function shouldListen(target = session) {
   if (!target || target.screen !== "session") return false;
   const card = currentCard(target);
@@ -1123,7 +1280,15 @@ function renderMic() {
 }
 
 monitor.onState = state => {
-  if (state === "interrupted") { halt(); renderPrimary(); }
+  if (state === "interrupted") {
+    if (isApplySession(session) && rapidPhase === "listening") {
+      detachApplyMic();
+      renderMic();
+      return;
+    }
+    halt();
+    renderPrimary();
+  }
   renderMic();
 };
 monitor.beatClock = (audioTime) => transport.currentBeats(timedRunActive ? audioTime : undefined);
@@ -1548,7 +1713,7 @@ function goContinue() {
 }
 
 function leaveOutcomeFromTake() {
-  if (isTimedChart()) return leaveCardOutcome(session, { hasTake: false });
+  if (isTimedChart() || isApplySession()) return leaveCardOutcome(session, { hasTake: false });
   const observations = monitor.observations;
   const hasTake = hasPitchTake(observations);
   const takeResult = hasTake ? finishCard(session, observations) : null;
@@ -1910,7 +2075,7 @@ function renderSessionChrome() {
   fillMusicLabel(els.sessionKey, applicationLabel);
   const cycling = sessionShowsCycle(session);
   const autoHost = els.autoToggle?.closest(".auto-switch");
-  if (autoHost) autoHost.hidden = practice || isTimedChart();
+  if (autoHost) autoHost.hidden = practice || isTimedChart() || Boolean(lesson.applyLesson);
   if (els.sessionOctave) els.sessionOctave.hidden = isTimedChart();
   if (els.continueBtn) els.continueBtn.hidden = !isCyclingLesson(lesson) && !session.sequence;
   if (els.noteNamesControl) els.noteNamesControl.hidden = !isIsolatedLesson(lesson);

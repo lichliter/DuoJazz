@@ -40,6 +40,7 @@ export class PitchMonitor {
     this.silentFrames = 0;
     this.ownsContext = false;
     this.holdSignal = false;
+    this.recordObservations = true;
     this.processing = true;
     this.startToken = 0;
     this.graph = null;
@@ -212,11 +213,12 @@ export class PitchMonitor {
     }
     this.silentFrames = 0;
     if (this.state !== "listening") this.setState("listening");
-    this.observations.push(frame);
+    if (this.recordObservations) this.observations.push(frame);
     this.onFrame(frame);
   }
 
   stop() {
+    this.recordObservations = true;
     this.startToken += 1;
     this.source = null;
     this.node = null;

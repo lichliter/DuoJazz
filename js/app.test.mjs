@@ -75,7 +75,7 @@ function appContext(names, overrides = {}) {
     openSettings: noop,
     ...overrides,
   });
-  for (const name of ["isTimedChart", "isChartLearn", ...names]) {
+  for (const name of ["isTimedChart", "isChartLearn", "isApplySession", ...names]) {
     const match = new RegExp(`^(?:async )?function ${name}\\(`, "m").exec(source);
     assert.ok(match, `Actual app function ${name} exists`);
     const end = source.indexOf("\n}", match.index) + 2;
@@ -1171,6 +1171,8 @@ test("Note names toggle shows on Learn and Master (and chart practice), stays hi
   const continueBtn = { hidden: false };
   const context = appContext(["renderSessionChrome"], {
     applicationById,
+    formatApplySessionHeader,
+    getKey,
     fillMusicLabel: (el, text) => { if (el) el.textContent = String(text ?? ""); },
     renderKeyCycle: noop,
     els: {
@@ -1208,6 +1210,12 @@ test("Note names toggle shows on Learn and Master (and chart practice), stays hi
     assert.equal(noteNamesControl.hidden, true, `${lessonId} hides Note names`);
     assert.equal(footer.hidden, true, `${lessonId} hides empty footer`);
   }
+
+  context.session = sessions.createSession({ lessonId: "apply-bb-major-home-learn", startKeyId: "G" });
+  context.renderSessionChrome();
+  assert.equal(noteNamesControl.hidden, false, "Apply shows Note names");
+  assert.equal(autoHost.hidden, true, "Apply hides Auto");
+  assert.equal(footer.hidden, false, "Apply keeps the footer for Note names");
 });
 
 test("renderNotation withholds note names in Master and Chart Practice until notes are revealed", () => {
@@ -1660,7 +1668,7 @@ test("an Apply deep link opens that one idea in the requested key", () => {
   assert.equal(keyCycle.hidden, true);
   assert.equal(keyCycle.children.length, 0);
   assert.equal(context.els.continueBtn.hidden, true);
-  assert.equal(autoHost.hidden, false);
+  assert.equal(autoHost.hidden, true);
   assert.equal(context.els.noteNamesControl.hidden, false);
   assert.equal(sessionTitle.textContent, "G over C△7");
   assert.equal(context.els.sessionKey.textContent, "From the 5th · 9, 13");
@@ -2135,4 +2143,497 @@ test("changing lick key keeps a deep-linked octave on the same Apply sleeve", ()
   assert.equal(sessions.currentKeyId(context.session), "C");
   assert.equal(context.session.melodyRegister, 1);
   assert.equal(context.deepLinkOverrides.octave, 1);
+});
+
+function phraseFrames(midis, start, dur = 120) {
+  const frames = [];
+  midis.forEach((midi, index) => {
+    const hz = hzFromMidi(midi);
+    const at = start + index * 200;
+    for (let t = at; t <= at + dur; t += 20) frames.push({ t, hz, amp: 0.25, confidence: 0.95 });
+  });
+  return frames;
+}
+
+function applyLoopHarness(session = sessions.createSession({
+  lessonId: "apply-bb-major-home-learn",
+  startKeyId: "G",
+  keyMode: "one",
+})) {
+  let now = 0;
+  let timer = null;
+  const stops = [];
+  const dings = [];
+  const cues = [];
+  let micStops = 0;
+  let live = false;
+  const transport = {
+    playing: false,
+    ctx: {},
+    async ensure() {},
+    async prepareBacking() { return { status: "ready" }; },
+    async start(config) {
+      stops.push(config);
+      transport.playing = true;
+    },
+    stop() {
+      transport.playing = false;
+      transport.stopped = true;
+    },
+    playSuccessDing() { dings.push(performanceNow()); },
+  };
+  const monitor = {
+    state: "listening",
+    processing: false,
+    holdSignal: false,
+    recordObservations: true,
+    observations: [],
+    onFrame() {},
+    isLive: () => live,
+    async start() { live = true; monitor.state = "listening"; },
+    reset() { monitor.resets = (monitor.resets || 0) + 1; },
+    stop() { live = false; micStops += 1; },
+  };
+  const names = [
+    "clearRapidTimers",
+    "applyMicBlocked",
+    "detachApplyMic",
+    "applyLoopLive",
+    "attachApplyMic",
+    "sessionKeyToken",
+    "recordPassIfNeeded",
+    "noteApplyHit",
+    "beginApplyLoop",
+  ];
+  const context = appContext(names, {
+    session,
+    startGen: 0,
+    finishing: false,
+    cue: null,
+    cueSeq: 0,
+    rapidPhase: "idle",
+    attempt: null,
+    applySpotter: null,
+    attemptTimer: null,
+    feedbackTimer: null,
+    recordBacking: false,
+    audioError: "",
+    audioNotice: "",
+    sessionShot: null,
+    notesPeeked: false,
+    performance: { now: () => now },
+    window: {
+      setInterval(callback) { timer = callback; return 1; },
+      clearInterval() { timer = null; },
+      clearTimeout() {},
+    },
+    transport,
+    monitor,
+    saveMastery: noop,
+    renderStorageNotice: noop,
+    clearMasteryPreview: noop,
+    renderCue() { cues.push(context.cue ? { ...context.cue } : null); },
+    renderPrimary: noop,
+    renderMic: noop,
+    renderMeter: noop,
+  });
+  function performanceNow() { return now; }
+  return {
+    context,
+    transport,
+    monitor,
+    stops,
+    dings,
+    cues,
+    micStops: () => micStops,
+    tick(at) { now = at; timer?.(); },
+    feed(frames) {
+      for (const frame of frames) {
+        now = Math.max(now, frame.t);
+        context.monitor.onFrame(frame);
+      }
+    },
+  };
+}
+
+test("an Apply loop keeps the chord going and confirms a phrase without leaving the session", async () => {
+  const harness = applyLoopHarness();
+  const { context, transport } = harness;
+  const midis = expectedNotesFor(context.session).map((note) => note.midi);
+  await context.beginApplyLoop();
+  assert.equal(harness.stops.length, 1);
+  assert.equal(harness.stops[0].looping, true);
+  assert.equal(harness.stops[0].includeModel, false);
+  assert.equal(harness.stops[0].duckBacking, false);
+  assert.equal(transport.playing, true);
+  assert.equal(context.recordBacking, true);
+  assert.equal(context.rapidPhase, "listening");
+  assert.equal(context.monitor.holdSignal, true);
+  assert.equal(context.session.screen, "session");
+
+  harness.feed(phraseFrames([40], 200, 300));
+  assert.equal(transport.playing, true);
+  assert.equal(transport.stopped, undefined);
+  assert.equal(context.cue, null);
+  assert.equal(harness.dings.length, 0);
+  assert.equal(context.applySpotter.follower.ended, false);
+  assert.equal(context.applySpotter.follower.reason, null);
+
+  const silentAt = 200 + 300 + followers.SILENCE_MS;
+  harness.feed([{ t: silentAt, hz: 0, amp: 0, confidence: 0 }]);
+  harness.tick(silentAt);
+  assert.equal(transport.playing, true);
+  assert.equal(context.cue, null);
+  assert.equal(context.rapidPhase, "listening");
+  assert.ok(harness.cues.every((cue) => cue == null || cue.kind !== "retry"));
+  assert.equal(context.applySpotter.follower.ended, false);
+
+  const firstAt = silentAt + 100;
+  harness.feed(phraseFrames(midis, firstAt));
+  assert.equal(context.session.screen, "session");
+  assert.equal(transport.playing, true);
+  assert.equal(context.rapidPhase, "listening");
+  assert.equal(context.cue?.kind, "check");
+  assert.equal(context.cue?.text, "You got it!");
+  assert.equal(context.cue?.ariaLabel, "You got it!");
+  assert.equal(harness.dings.length, 1);
+  assert.equal(context.applySpotter.hits, 1);
+  assert.equal(context.applySpotter.awaitRelease, true);
+  assert.ok(medals.lessonPassedKeys(context.mastery, context.session.lessonId).includes(sessions.currentKeyId(context.session)));
+
+  const final = midis.at(-1);
+  const holdStart = firstAt + (midis.length - 1) * 200 + 140;
+  const hold = [];
+  for (let t = holdStart; t <= holdStart + followers.APPLY_MATCH_COOLDOWN_MS + 160; t += 20) {
+    hold.push({ t, hz: hzFromMidi(final), amp: 0.25, confidence: 0.95 });
+  }
+  harness.feed(hold);
+  assert.equal(context.cue.text, "You got it!");
+  assert.equal(context.applySpotter.hits, 1);
+  assert.equal(harness.dings.length, 1);
+  assert.equal(transport.playing, true);
+
+  const releaseAt = hold.at(-1).t + followers.REATTACK_GAP_MS + 20;
+  harness.feed([{ t: releaseAt, hz: 0, amp: 0, confidence: 0 }]);
+  harness.feed(phraseFrames(midis, releaseAt + 80));
+  assert.equal(context.cue.text, "You got it! ×2");
+  assert.equal(context.cue.ariaLabel, "You got it! 2 times");
+  assert.equal(context.applySpotter.hits, 2);
+  assert.equal(harness.dings.length, 2);
+  assert.equal(context.session.screen, "session");
+  assert.equal(transport.playing, true);
+  assert.equal(context.recordBacking, true);
+  assert.equal(transport.stopped, undefined);
+  assert.ok(harness.cues.every((cue) => cue == null || cue.kind === "check"));
+});
+
+test("an Apply loop still plays when the microphone is denied or missing", async () => {
+  for (const state of ["denied", "unsupported", "no-mic", "mic-busy"]) {
+    const harness = applyLoopHarness();
+    harness.monitor.start = async () => { harness.monitor.state = state; };
+    await harness.context.beginApplyLoop();
+    assert.equal(harness.stops.length, 1, state);
+    assert.equal(harness.stops[0].looping, true, state);
+    assert.equal(harness.stops[0].includeModel, false, state);
+    assert.equal(harness.stops[0].duckBacking, false, state);
+    assert.equal(harness.transport.playing, true, state);
+    assert.equal(harness.context.recordBacking, true, state);
+    assert.equal(harness.context.rapidPhase, "listening", state);
+    assert.equal(harness.context.applySpotter, null, state);
+    assert.equal(harness.context.monitor.holdSignal, false, state);
+    assert.ok(harness.micStops() >= 1, state);
+  }
+
+  const thrown = applyLoopHarness();
+  thrown.monitor.start = async () => { throw new Error("no mic"); };
+  await thrown.context.beginApplyLoop();
+  assert.equal(thrown.stops.length, 1);
+  assert.equal(thrown.stops[0].looping, true);
+  assert.equal(thrown.transport.playing, true);
+  assert.equal(thrown.context.applySpotter, null);
+  assert.equal(thrown.context.audioError, "");
+  assert.equal(thrown.context.rapidPhase, "listening");
+});
+
+test("a microphone interruption during Apply keeps the chord loop playing", async () => {
+  const harness = applyLoopHarness();
+  await harness.context.beginApplyLoop();
+  assert.equal(harness.transport.playing, true);
+  assert.ok(harness.context.applySpotter);
+  let halted = false;
+  let renderedPrimary = 0;
+  harness.context.halt = () => { halted = true; };
+  harness.context.renderPrimary = () => { renderedPrimary += 1; };
+  let renderedMic = 0;
+  harness.context.renderMic = () => { renderedMic += 1; };
+  const start = source.indexOf("monitor.onState = state => {");
+  const end = source.indexOf("\n};", start);
+  vm.runInContext(source.slice(start, end + 3), harness.context);
+  const stopsBefore = harness.micStops();
+  harness.context.monitor.onState("interrupted");
+  assert.equal(halted, false);
+  assert.equal(harness.transport.playing, true);
+  assert.equal(harness.transport.stopped, undefined);
+  assert.equal(harness.context.recordBacking, true);
+  assert.equal(harness.context.applySpotter, null);
+  assert.equal(harness.context.attemptTimer, null);
+  assert.equal(harness.context.monitor.holdSignal, false);
+  assert.ok(harness.micStops() > stopsBefore);
+  assert.ok(renderedMic >= 1);
+  assert.equal(renderedPrimary, 0);
+
+  harness.context.session = sessions.createSession({ lessonId: "learn-lick", startKeyId: "G" });
+  harness.context.recordBacking = true;
+  harness.context.transport.playing = true;
+  harness.context.monitor.onState("interrupted");
+  assert.equal(halted, true);
+  assert.ok(renderedPrimary >= 1);
+});
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 12; i += 1) await Promise.resolve();
+}
+
+test("Apply starts the backing loop while microphone permission is still pending", async () => {
+  const harness = applyLoopHarness();
+  harness.monitor.observations.push({ hz: 1, amp: 0.2 });
+  let releaseMic;
+  harness.monitor.start = () => new Promise((resolve) => {
+    releaseMic = () => {
+      harness.monitor.state = "listening";
+      harness.monitor.isLive = () => true;
+      resolve();
+    };
+  });
+  const pending = harness.context.beginApplyLoop();
+  await flushMicrotasks();
+  assert.equal(typeof releaseMic, "function");
+  assert.equal(harness.transport.playing, true);
+  assert.equal(harness.stops.length, 1);
+  assert.equal(harness.stops[0].looping, true);
+  assert.equal(harness.context.applySpotter, null);
+  assert.equal(harness.context.monitor.holdSignal, false);
+  assert.equal(harness.context.rapidPhase, "listening");
+  releaseMic();
+  await pending;
+  assert.ok(harness.context.applySpotter);
+  assert.equal(harness.context.monitor.holdSignal, true);
+  assert.equal(harness.context.monitor.recordObservations, false);
+  assert.equal(harness.context.monitor.observations.length, 0);
+  assert.equal(harness.transport.playing, true);
+  const graded = new PitchMonitor();
+  graded.state = "listening";
+  graded.recordObservations = harness.context.monitor.recordObservations;
+  graded.handleFrame({ hz: hzFromMidi(55), amp: 0.2, confidence: 0.95 });
+  assert.equal(graded.observations.length, 0);
+  graded.recordObservations = true;
+  graded.handleFrame({ hz: hzFromMidi(55), amp: 0.2, confidence: 0.95 });
+  assert.equal(graded.observations.length, 1);
+});
+
+test("a microphone interruption before the Apply backing is playing does not halt the loop", async () => {
+  const harness = applyLoopHarness();
+  let releaseStart;
+  let halted = false;
+  let renderedMic = 0;
+  let renderedPrimary = 0;
+  harness.context.halt = () => { halted = true; };
+  harness.context.renderMic = () => { renderedMic += 1; };
+  harness.context.renderPrimary = () => { renderedPrimary += 1; };
+  harness.transport.start = (config) => new Promise((resolve) => {
+    releaseStart = () => {
+      harness.stops.push(config);
+      harness.transport.playing = true;
+      resolve();
+    };
+  });
+  const start = source.indexOf("monitor.onState = state => {");
+  const end = source.indexOf("\n};", start);
+  vm.runInContext(source.slice(start, end + 3), harness.context);
+  const pending = harness.context.beginApplyLoop();
+  await flushMicrotasks();
+  assert.equal(typeof releaseStart, "function");
+  assert.equal(harness.transport.playing, false);
+  assert.equal(harness.context.rapidPhase, "listening");
+  const primaryBefore = renderedPrimary;
+  harness.context.monitor.onState("interrupted");
+  assert.equal(halted, false);
+  assert.equal(renderedPrimary, primaryBefore);
+  assert.ok(renderedMic >= 1);
+  assert.equal(harness.context.monitor.holdSignal, false);
+  assert.equal(harness.context.monitor.recordObservations, true);
+  assert.equal(harness.context.applySpotter, null);
+  assert.equal(harness.context.rapidPhase, "listening");
+  releaseStart();
+  await pending;
+  assert.equal(halted, false);
+  assert.equal(harness.transport.playing, true);
+  assert.equal(harness.transport.stopped, undefined);
+  assert.equal(harness.context.recordBacking, true);
+  assert.equal(harness.stops.length, 1);
+  assert.equal(harness.stops[0].looping, true);
+});
+
+test("pausing during a pending Apply mic prompt does not change the next monitor", async () => {
+  for (const settle of ["resolve", "throw"]) {
+    const harness = applyLoopHarness();
+    let settleMic;
+    harness.monitor.start = () => new Promise((resolve, reject) => {
+      settleMic = () => {
+        if (settle === "throw") reject(new Error("permission dismissed"));
+        else {
+          harness.monitor.state = "listening";
+          harness.monitor.isLive = () => true;
+          resolve();
+        }
+      };
+    });
+    const pending = harness.context.beginApplyLoop();
+    await flushMicrotasks();
+    assert.equal(harness.transport.playing, true);
+    const sentinel = () => {};
+    harness.context.startGen += 1;
+    harness.context.rapidPhase = "idle";
+    harness.context.monitor.onFrame = sentinel;
+    harness.context.monitor.holdSignal = false;
+    harness.context.monitor.recordObservations = true;
+    const stopsAtPause = harness.micStops();
+    let renderedMic = 0;
+    harness.context.renderMic = () => { renderedMic += 1; };
+    settleMic();
+    await pending;
+    assert.equal(harness.context.monitor.holdSignal, false, settle);
+    assert.equal(harness.context.monitor.onFrame, sentinel, settle);
+    assert.equal(harness.context.monitor.recordObservations, true, settle);
+    assert.equal(harness.context.applySpotter, null, settle);
+    assert.equal(harness.micStops(), stopsAtPause, settle);
+    assert.equal(renderedMic, 0, settle);
+  }
+});
+
+test("graded listening keeps recording microphone observations", async () => {
+  const monitor = new PitchMonitor();
+  monitor.recordObservations = false;
+  monitor.observations = [{ hz: 110, amp: 0.2, confidence: 0.95 }];
+  monitor.isLive = () => false;
+  monitor.start = async () => { monitor.state = "listening"; };
+  const harness = listeningContext({
+    monitor,
+    transport: {
+      ensure: async () => {},
+      prepareBacking: async () => ({ status: "ready" }),
+      start: async () => {},
+      stop() {},
+    },
+  });
+  await harness.context.beginListening();
+  assert.equal(monitor.recordObservations, true);
+  monitor.handleFrame({ hz: hzFromMidi(67), amp: 0.2, confidence: 0.95 });
+  assert.equal(monitor.observations.length, 2);
+});
+
+test("Apply confirmation renders in the grade slot and flashes on each new hit", () => {
+  let flashes = 0;
+  const main = { textContent: "" };
+  const hint = { hidden: false, textContent: "stale" };
+  const line = {
+    dataset: {},
+    attrs: {},
+    offsetWidth: 8,
+    classList: {
+      add(name) { if (name === "grade-flash") flashes += 1; },
+      remove() {},
+    },
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    removeAttribute(name) { delete this.attrs[name]; },
+  };
+  const context = appContext(["renderCue"], {
+    currentCue() { return context.cue; },
+    syncGradeSlot: noop,
+    renderFailedNote: noop,
+    lastRenderedCueSeq: 0,
+    cue: null,
+    liveGrade: null,
+    document: {
+      getElementById(id) { return id === "grade-main" ? main : id === "grade-hint" ? hint : null; },
+    },
+    els: { storageNotice: { textContent: "", hidden: true }, gradeLine: line },
+  });
+  context.cue = { kind: "check", seq: 1, text: "You got it!", ariaLabel: "You got it!" };
+  context.renderCue();
+  assert.equal(main.textContent, "You got it!");
+  assert.equal(hint.hidden, true);
+  assert.equal(line.attrs["aria-label"], "You got it!");
+  assert.equal(line.dataset.kind, "check");
+  assert.equal(flashes, 1);
+  context.renderCue();
+  assert.equal(flashes, 1);
+  context.cue = { kind: "check", seq: 2, text: "You got it! ×2", ariaLabel: "You got it! 2 times" };
+  context.renderCue();
+  assert.equal(main.textContent, "You got it! ×2");
+  assert.equal(line.attrs["aria-label"], "You got it! 2 times");
+  assert.equal(flashes, 2);
+  context.cue = { kind: "check" };
+  context.renderCue();
+  assert.equal(main.textContent, "✓");
+  assert.equal(line.attrs["aria-label"], "Pass");
+});
+
+test("leaving an Apply session does not grade the open take", () => {
+  const context = appContext(["leaveOutcomeFromTake"], {
+    session: sessions.createSession({ lessonId: "apply-bb-major-home-learn", startKeyId: "G", keyMode: "one" }),
+    monitor: { observations: [{ hz: hzFromMidi(55), amp: 0.4, confidence: 0.95 }] },
+    finishCard() { throw new Error("Apply should not grade"); },
+  });
+  const outcome = context.leaveOutcomeFromTake();
+  assert.equal(outcome.graded, false);
+  assert.notEqual(outcome.passed, true);
+});
+
+test("halt drops the Apply spotter and its timer", () => {
+  let cleared = 0;
+  const context = appContext(["clearRapidTimers", "halt"], {
+    startGen: 2,
+    hearDemo: false,
+    recordBacking: true,
+    timedRunActive: false,
+    chartLearnAdvance: null,
+    finishing: false,
+    samplesLoading: false,
+    rapidPhase: "listening",
+    attempt: { ended: false },
+    applySpotter: { hits: 2 },
+    attemptTimer: 5,
+    feedbackTimer: null,
+    debugOn: false,
+    takeLog: null,
+    playback: { playing: true, paused: false, ended: false },
+    audioError: "",
+    monitor: {
+      onFrame() {},
+      holdSignal: true,
+      stop() { context.monitor.stopped = true; },
+    },
+    transport: { stop() { context.transport.stopped = true; } },
+    els: {
+      storageNotice: { textContent: "", hidden: true },
+      celebrate: { hidden: false },
+      primary: { disabled: false },
+    },
+    closeTakeRecorder: noop,
+    renderHearIt: noop,
+    window: {
+      clearInterval() { cleared += 1; },
+      clearTimeout() {},
+    },
+  });
+  context.halt();
+  assert.equal(context.applySpotter, null);
+  assert.equal(context.attempt, null);
+  assert.equal(context.attemptTimer, null);
+  assert.equal(context.recordBacking, false);
+  assert.equal(context.rapidPhase, "idle");
+  assert.equal(context.transport.stopped, true);
+  assert.equal(context.monitor.stopped, true);
+  assert.equal(cleared, 1);
 });

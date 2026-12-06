@@ -120,6 +120,7 @@ export function createFollower(expected, origin = null, options = null) {
     wrongMs: 0,
     wrongAnchor: null,
     wrongSamples: [],
+    wrongFrames: [],
     briefMatch: null,
     failure: null,
     octave: options?.octave === "any" ? "any" : "written",
@@ -371,13 +372,14 @@ function confirm(state, match, frame) {
   state.sustainMs = 0;
   state.closest = null;
   const finishedPeak = Math.max(state.peak, frame.amp ?? 0);
-  state.peak = frame.amp ?? 0;
-  if (state.index >= state.expected.length) return finish(state, "matched");
+  if (state.index >= state.expected.length) {
+    state.peak = finishedPeak;
+    return finish(state, "matched");
+  }
+  state.peak = 0;
   const next = state.expected[state.index];
   state.sawRelease = false;
-  state.wrongMs = 0;
-  state.wrongAnchor = null;
-  state.wrongSamples = [];
+  resetWrong(state);
   state.briefMatch = null;
   if (Math.round(prev) === Math.round(next)) {
     state.armed = false;
@@ -421,6 +423,13 @@ function isPreviousRing(state, hz) {
   return matchPitch(hz, prev, FOLLOW_CENTS, matchOptions(state)) != null;
 }
 
+function resetWrong(state) {
+  state.wrongMs = 0;
+  state.wrongAnchor = null;
+  state.wrongSamples = [];
+  state.wrongFrames = [];
+}
+
 function trackWrong(state, frame, prevVoiced) {
   clearPending(state);
   const t = Number(frame.t);
@@ -434,36 +443,37 @@ function trackWrong(state, frame, prevVoiced) {
     state.wrongAnchor = heard;
     state.wrongMs = 0;
     state.wrongSamples = [frame.hz];
+    state.wrongFrames = [frame];
   } else if (prevVoiced != null) {
     const gap = t - prevVoiced;
     if (gap > HOLD_GAP_MS) {
       state.wrongMs = 0;
       state.wrongSamples = [frame.hz];
+      state.wrongFrames = [frame];
     } else if (gap > 0) {
       state.wrongMs += gap;
       if (!state.wrongSamples) state.wrongSamples = [];
       state.wrongSamples.push(frame.hz);
+      if (!state.wrongFrames) state.wrongFrames = [];
+      state.wrongFrames.push(frame);
     }
   }
   const expectedMidi = state.expected[state.index];
   if (expectedMidi != null) rememberClosest(state, frame, expectedMidi);
   state.sustainMs = 0;
+  state.peak = 0;
   state.started = true;
   state.lastVoicedT = t;
-  if (amp > state.peak) state.peak = amp;
   if (state.wrongMs >= WRONG_MS) return failWrong(state, medianHz(state.wrongSamples, frame.hz));
   return state;
 }
 
 function hearPrevious(state, frame) {
-  const amp = frame.amp ?? 0;
-  state.wrongMs = 0;
-  state.wrongAnchor = null;
-  state.wrongSamples = [];
+  resetWrong(state);
   state.sustainMs = 0;
+  state.peak = 0;
   state.started = true;
   state.lastVoicedT = frame.t;
-  if (amp > state.peak) state.peak = amp;
   return state;
 }
 
@@ -507,9 +517,7 @@ export function stepFollower(state, frame) {
     if (gap >= REATTACK_GAP_MS || amp <= state.releaseAmp) state.sawRelease = true;
     if (!(state.sawRelease && amp > state.releaseAmp && match)) {
       if (!match && expectedMidi != null) return trackWrong(state, frame, prevVoiced);
-      state.wrongMs = 0;
-      state.wrongAnchor = null;
-      state.wrongSamples = [];
+      resetWrong(state);
       state.started = true;
       state.lastVoicedT = t;
       if (amp > state.peak) state.peak = amp;
@@ -517,9 +525,7 @@ export function stepFollower(state, frame) {
     }
     state.armed = true;
     state.sustainMs = 0;
-    state.wrongMs = 0;
-    state.wrongAnchor = null;
-    state.wrongSamples = [];
+    resetWrong(state);
     state.peak = amp;
     state.started = true;
     state.lastVoicedT = t;
@@ -535,13 +541,12 @@ export function stepFollower(state, frame) {
     return trackWrong(state, frame, prevVoiced);
   }
 
-  state.wrongMs = 0;
-  state.wrongAnchor = null;
-  state.wrongSamples = [];
+  resetWrong(state);
   if (prevVoiced != null) {
     const gap = t - prevVoiced;
     if (gap > HOLD_GAP_MS) {
       state.sustainMs = 0;
+      state.peak = 0;
       clearPending(state);
     }
     else if (gap > 0) state.sustainMs += gap;
@@ -564,6 +569,352 @@ export function runFollower(expected, frames, origin = 0, options = null) {
   let state = createFollower(expected, origin, options);
   for (const frame of frames) state = stepFollower(state, frame);
   return state;
+}
+
+/**
+ * Hold window kept for tests. A matched phrase no longer discards frames for
+ * this long: the same pitch stays guarded until a real re-attack, and a new
+ * pitch has to hold before it can start the next phrase.
+ */
+export const APPLY_MATCH_COOLDOWN_MS = 250;
+
+/** A new pitch must hold this long before it can end the release guard. Above a 20 ms flicker, below an eighth note. */
+const APPLY_AWAY_MS = 50;
+
+/**
+ * Continuous phrase spotter for Apply.
+ * Wrong notes, silence, and timeouts rearm the follower instead of failing.
+ * A pass counts a hit, then holds the guard while the final note rings.
+ * The same written pitch rearms only after a gap or a dip that rises again.
+ * A different pitch rearms once it has held long enough to be a real note.
+ */
+export function createApplySpotter(expected, origin = null, options = null) {
+  const notes = Array.isArray(expected) ? expected.slice() : [];
+  const octave = options?.octave ?? "any";
+  const follower = createFollower(notes, origin, { octave });
+  return {
+    expected: notes,
+    octave,
+    origin,
+    hits: 0,
+    awaitRelease: false,
+    releaseAmp: 0,
+    releaseMidi: null,
+    lastVoicedT: null,
+    matchAt: null,
+    sawRelease: false,
+    sawUnvoiced: false,
+    awayFrames: [],
+    awayMs: 0,
+    awayAnchor: null,
+    shadows: [],
+    noise: follower.noise,
+    follower,
+  };
+}
+
+function applyResult(state, matched = false) {
+  return { state, matched, hits: state?.hits ?? 0 };
+}
+
+function rearmApplyFollower(state, origin) {
+  const noise = state.follower?.noise ?? state.noise ?? [];
+  const follower = createFollower(state.expected, origin, { octave: state.octave });
+  follower.noise = noise;
+  state.noise = noise;
+  state.follower = follower;
+  state.awaitRelease = false;
+  state.releaseMidi = null;
+  state.releaseAmp = 0;
+  state.matchAt = null;
+  state.sawRelease = false;
+  state.sawUnvoiced = false;
+  state.awayFrames = [];
+  state.awayMs = 0;
+  state.awayAnchor = null;
+  state.shadows = [];
+  return follower;
+}
+
+function acceptApplyMatch(state, frame) {
+  const follower = state.follower;
+  const heard = follower?.heard?.[follower.heard.length - 1];
+  const amp = Math.max(follower?.peak || 0, frame?.amp || 0);
+  const confirmAmp = Number.isFinite(frame?.amp) ? frame.amp : amp;
+  const at = Number(frame?.t);
+  const when = Number.isFinite(at) ? at : (follower?.lastVoicedT ?? null);
+  state.hits += 1;
+  state.awaitRelease = true;
+  state.releaseAmp = amp * 0.5;
+  state.releaseMidi = heard?.midi ?? null;
+  state.lastVoicedT = when;
+  state.matchAt = when;
+  state.sawRelease = confirmAmp <= state.releaseAmp;
+  state.sawUnvoiced = false;
+  state.awayFrames = [];
+  state.awayMs = 0;
+  state.awayAnchor = null;
+  state.shadows = [];
+  if (follower?.noise) state.noise = follower.noise;
+  return applyResult(state, true);
+}
+
+function followerWrongOnFrame(follower) {
+  return Boolean(follower?.wrongFrames?.length) || follower?.reason === "wrong";
+}
+
+function shadowSignature(follower) {
+  return `${follower?.index ?? 0}:${follower?.octaveShift ?? "null"}`;
+}
+
+function dedupeShadows(state) {
+  const primarySig = state.follower && !state.follower.ended ? shadowSignature(state.follower) : null;
+  const seen = new Set(primarySig ? [primarySig] : []);
+  const next = [];
+  for (const shadow of state.shadows ?? []) {
+    if (!shadow || shadow.ended) continue;
+    const sig = shadowSignature(shadow);
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    next.push(shadow);
+  }
+  next.sort((a, b) => (b.lastActiveT ?? -Infinity) - (a.lastActiveT ?? -Infinity)
+    || b.index - a.index
+    || (b.sustainMs ?? 0) - (a.sustainMs ?? 0));
+  state.shadows = next.slice(0, 4);
+}
+
+function bestProgressShadow(state) {
+  let best = null;
+  for (const shadow of state.shadows ?? []) {
+    if (!shadow || shadow.ended) continue;
+    if (!(shadow.index > 0 || shadow.sustainMs > 0)) continue;
+    if (!best
+      || shadow.index > best.index
+      || (shadow.index === best.index && (shadow.sustainMs ?? 0) > (best.sustainMs ?? 0))) {
+      best = shadow;
+    }
+  }
+  return best;
+}
+
+function promoteShadow(state, shadow) {
+  if (state.noise) shadow.noise = state.noise;
+  state.follower = shadow;
+  state.shadows = (state.shadows ?? []).filter((item) => item !== shadow && !item.ended);
+  dedupeShadows(state);
+}
+
+function stepApplyShadows(state, frame, primaryPrevIndex, primaryWrong) {
+  const existing = state.shadows ?? [];
+  const nextShadows = [];
+  let anyShadowOnFirstNote = false;
+  const at = Number(frame?.t);
+  for (const shadow of existing) {
+    const prevIndex = shadow.index;
+    const updated = stepFollower(shadow, frame);
+    if (updated.ended) {
+      if (updated.passed) {
+        if (state.noise) updated.noise = state.noise;
+        state.follower = updated;
+        return acceptApplyMatch(state, frame);
+      }
+      continue;
+    }
+    const wrong = followerWrongOnFrame(updated);
+    if (!wrong) {
+      if (Number.isFinite(at)) updated.lastActiveT = at;
+      if (prevIndex === 0 || (prevIndex === 1 && updated.index === 1)) {
+        anyShadowOnFirstNote = true;
+      }
+    }
+    nextShadows.push(updated);
+  }
+  state.shadows = nextShadows;
+
+  const firstExpected = state.expected[0];
+  const ringingFirstNote = primaryPrevIndex === 1
+    && !primaryWrong
+    && state.follower?.index === 1;
+  const canSpawn = primaryPrevIndex > 0
+    && !ringingFirstNote
+    && !anyShadowOnFirstNote
+    && firstExpected != null
+    && frame
+    && applyFrameVoiced(state, frame)
+    && matchPitch(frame.hz, firstExpected, FOLLOW_CENTS, { octave: state.octave }) != null
+    && !state.shadows.some((shadow) => shadow.index === 0);
+
+  if (canSpawn) {
+    const candidate = createFollower(state.expected, Number.isFinite(at) ? at : state.origin, { octave: state.octave });
+    candidate.noise = (state.follower?.noise ?? state.noise ?? []).slice();
+    const stepped = stepFollower(candidate, frame);
+    if (stepped.ended) {
+      if (stepped.passed) {
+        if (state.noise) stepped.noise = state.noise;
+        state.follower = stepped;
+        return acceptApplyMatch(state, frame);
+      }
+    } else {
+      if (!followerWrongOnFrame(stepped) && Number.isFinite(at)) stepped.lastActiveT = at;
+      state.shadows.push(stepped);
+    }
+  }
+  dedupeShadows(state);
+  return null;
+}
+
+function replayIntoFollower(state, frames) {
+  let settled = null;
+  for (const replayed of frames) {
+    state.follower = stepFollower(state.follower, replayed);
+    const ended = Boolean(state.follower?.ended);
+    settled = settleApplyFollower(state, replayed, false);
+    if (settled?.matched || ended) return settled;
+  }
+  return settled;
+}
+
+function settleApplyFollower(state, frame, allowRestep) {
+  const follower = state.follower;
+  if (!follower?.ended) return null;
+  if (follower.passed) return acceptApplyMatch(state, frame);
+  const promoted = bestProgressShadow(state);
+  if (promoted) {
+    promoteShadow(state, promoted);
+    return applyResult(state, false);
+  }
+  if (follower.reason === "wrong" && allowRestep && frame) {
+    const buffered = follower.wrongFrames?.length ? follower.wrongFrames : [frame];
+    const origin = Number(buffered[0]?.t);
+    rearmApplyFollower(state, Number.isFinite(origin) ? origin : Number(frame.t));
+    return replayIntoFollower(state, buffered);
+  }
+  const at = Number(frame?.t);
+  rearmApplyFollower(state, Number.isFinite(at) ? at : state.follower?.origin);
+  return applyResult(state, false);
+}
+
+function applyFrameVoiced(state, frame) {
+  const probe = state.follower;
+  if (!probe) return false;
+  if (!probe.noise) probe.noise = state.noise ?? [];
+  return frameIsVoiced(probe, frame);
+}
+
+function applyPitchAway(frame, midi) {
+  if (midi == null || !(frame?.hz > 0)) return false;
+  return matchPitch(frame.hz, midi, FOLLOW_CENTS, { octave: "written" }) == null;
+}
+
+function clearAway(state) {
+  state.awayFrames = [];
+  state.awayMs = 0;
+  state.awayAnchor = null;
+}
+
+function applyReleaseDecision(state, frame) {
+  const t = Number(frame?.t);
+  if (!state.awaitRelease || !Number.isFinite(t) || state.matchAt == null) return { ready: false };
+  const voiced = applyFrameVoiced(state, frame);
+  const amp = frame?.amp ?? 0;
+  const gap = state.lastVoicedT == null ? Infinity : t - state.lastVoicedT;
+
+  if (!voiced) {
+    state.sawUnvoiced = true;
+    if (gap >= REATTACK_GAP_MS) {
+      state.sawRelease = true;
+      clearAway(state);
+      return { ready: true, replay: [] };
+    }
+    return { ready: false };
+  }
+
+  if (!applyPitchAway(frame, state.releaseMidi)) {
+    // The written pitch that just matched keeps ringing. A dip or callback jitter alone is not a new attack.
+    clearAway(state);
+    const gapped = state.sawUnvoiced && gap >= REATTACK_GAP_MS;
+    const rose = state.sawRelease && amp > state.releaseAmp;
+    if (gapped || rose) return { ready: true, replay: [frame] };
+    state.sawUnvoiced = false;
+    if (amp <= state.releaseAmp) state.sawRelease = true;
+    state.lastVoicedT = t;
+    return { ready: false };
+  }
+
+  state.sawUnvoiced = false;
+  const heard = midiFromHz(frame.hz);
+  const drifted = heard == null
+    || state.awayAnchor == null
+    || Math.abs(heard - state.awayAnchor) * 100 > FOLLOW_CENTS
+    || gap > HOLD_GAP_MS;
+  if (drifted) {
+    state.awayAnchor = heard;
+    state.awayMs = 0;
+    state.awayFrames = [frame];
+  } else {
+    state.awayMs += gap;
+    state.awayFrames.push(frame);
+  }
+  state.lastVoicedT = t;
+  if (state.awayMs >= APPLY_AWAY_MS) return { ready: true, replay: state.awayFrames.slice() };
+  return { ready: false };
+}
+
+export function stepApplySpotter(state, frame) {
+  if (!state) return { state, matched: false, hits: 0 };
+  if (state.awaitRelease) {
+    const decision = applyReleaseDecision(state, frame);
+    if (!decision.ready) return applyResult(state, false);
+    const replay = decision.replay ?? [];
+    const originAt = Number(replay[0]?.t ?? frame?.t);
+    rearmApplyFollower(state, Number.isFinite(originAt) ? originAt : state.origin);
+    const settled = replayIntoFollower(state, replay);
+    if (settled) return settled;
+    return applyResult(state, false);
+  }
+  const prevIndex = state.follower?.index ?? 0;
+  state.follower = stepFollower(state.follower, frame);
+  if (state.follower?.ended && state.follower.passed) {
+    return acceptApplyMatch(state, frame);
+  }
+  const primaryWrong = followerWrongOnFrame(state.follower);
+  const shadowHit = stepApplyShadows(state, frame, prevIndex, primaryWrong);
+  if (shadowHit) return shadowHit;
+  const settled = settleApplyFollower(state, frame, true);
+  if (settled) return settled;
+  return applyResult(state, false);
+}
+
+export function tickApplySpotter(state, now) {
+  if (!state) return { state, matched: false, hits: 0 };
+  if (state.awaitRelease || !state.follower) return applyResult(state, false);
+  if (state.shadows?.length) {
+    const nextShadows = [];
+    for (const shadow of state.shadows) {
+      const ticked = tickFollower(shadow, now);
+      if (ticked.ended) {
+        if (ticked.passed) {
+          if (state.noise) ticked.noise = state.noise;
+          state.follower = ticked;
+          return acceptApplyMatch(state, { t: now, amp: ticked.peak || 0 });
+        }
+        continue;
+      }
+      nextShadows.push(ticked);
+    }
+    state.shadows = nextShadows;
+  }
+  state.follower = tickFollower(state.follower, now);
+  if (!state.follower?.ended) return applyResult(state, false);
+  if (state.follower.passed) return acceptApplyMatch(state, { t: now, amp: state.follower.peak || 0 });
+  const promoted = bestProgressShadow(state);
+  if (promoted) {
+    promoteShadow(state, promoted);
+    return applyResult(state, false);
+  }
+  rearmApplyFollower(state, now);
+  return applyResult(state, false);
 }
 
 export function noteName(midi, shownKey) {
