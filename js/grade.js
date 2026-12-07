@@ -140,16 +140,28 @@ function timedOnsets(observations, tempo) {
   return onsets;
 }
 
-function pickOnset(pool, note, windowBeats, strictTiming, nextStartBeat) {
+function firstBeatAtLeast(pool, beat) {
+  let lo = 0;
+  let hi = pool.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (pool[mid].beat < beat) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function pickOnset(pool, note, windowBeats, strictTiming, nextStartBeat, ordered) {
   const start = note.startBeat - windowBeats;
   const lateEnd = note.startBeat + (strictTiming ? 0 : Math.max(note.beats, 1)) + windowBeats;
   const tightEnd = Math.min(note.startBeat + windowBeats, (note.startBeat + nextStartBeat) / 2);
   let best = -1;
   let bestScore = Infinity;
-  for (let i = 0; i < pool.length; i += 1) {
+  const first = ordered ? firstBeatAtLeast(pool, start) : 0;
+  for (let i = first; i < pool.length; i += 1) {
     const row = pool[i];
-    if (row.used || !isUsableObservation(row)) continue;
-    if (row.beat < start || row.beat > lateEnd) continue;
+    if (ordered && row.beat > lateEnd) break;
+    if (row.beat < start || row.beat > lateEnd || row.used || !isUsableObservation(row)) continue;
     const heard = midiFromHz(row.hz);
     const pitchClass = heard != null && wrapMidi(heard) === wrapMidi(note.midi);
     // Wrong-pitch hits stay in the tight window so a missed pickup or
@@ -165,7 +177,10 @@ function pickOnset(pool, note, windowBeats, strictTiming, nextStartBeat) {
   const onset = pool[best];
   onset.used = true;
   if (strictTiming) return onset;
-  for (const row of pool) {
+  const repeatStart = ordered ? firstBeatAtLeast(pool, onset.beat - 0.3) : 0;
+  for (let i = repeatStart; i < pool.length; i += 1) {
+    const row = pool[i];
+    if (ordered && row.beat > onset.beat + 0.3) break;
     if (row.used) continue;
     if (Math.abs(row.beat - onset.beat) < 0.3 && Math.abs(row.hz - onset.hz) < 1) row.used = true;
   }
@@ -179,9 +194,9 @@ function classifyPitch(cents) {
   return { ok: false, kind: cents < 0 ? "flat" : "sharp" };
 }
 
-function gradeNoteWithPool(note, pool, tempo, strictTiming = false, nextStartBeat = Infinity) {
+function gradeNoteWithPool(note, pool, tempo, strictTiming = false, nextStartBeat = Infinity, ordered = false) {
   const windowBeats = strictTiming ? Math.min(timingWindowBeats(tempo), note.beats * 0.45) : timingWindowBeats(tempo);
-  const onset = pickOnset(pool, note, windowBeats, strictTiming, nextStartBeat);
+  const onset = pickOnset(pool, note, windowBeats, strictTiming, nextStartBeat, ordered);
   if (!onset) {
     return {
       ...note,
@@ -253,8 +268,9 @@ export function mostUsefulCorrection(noteResults) {
 
 export function gradePerformance({ expected, observations, tempo, passThreshold = PASS_THRESHOLD, strictTiming = false }) {
   const pool = strictTiming ? timedOnsets(observations, tempo) : observations.map((row) => ({ ...row }));
+  const ordered = pool.every((row, i) => Number.isFinite(row.beat) && (!i || pool[i - 1].beat <= row.beat));
   const notes = expected.map((note, index) =>
-    gradeNoteWithPool(note, pool, tempo, strictTiming, expected[index + 1]?.startBeat));
+    gradeNoteWithPool(note, pool, tempo, strictTiming, expected[index + 1]?.startBeat, ordered));
   const passedCount = notes.filter((note) => note.passed).length;
   const score = notes.length ? passedCount / notes.length : 0;
   const spotIds = [...new Set(notes.map((note) => note.spotIndex ?? 0))];

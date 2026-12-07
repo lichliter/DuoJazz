@@ -74,19 +74,21 @@ export function matchApplication(form, variant) {
   const needed = variantSoundEnd(variant);
   const spots = [];
   let lastEnd = -Infinity;
-  for (const [index, event] of timeline.entries()) {
+  const firstChord = variant.pattern[0];
+  const singleChord = variant.pattern.length === 1;
+  const pickupBeats = variant.pickupBeats ?? 0;
+  for (let index = 0; index < timeline.length; index += 1) {
+    const event = timeline[index];
     const previous = timeline[index - 1];
     // A chord held over another bar is one opportunity, not a new entrance.
-    const firstChord = variant.pattern[0];
-    const sameAsPrevious = previous
+    const sameAsPrevious = singleChord && previous
       && pc(previous.intervalFromTonic) === pc(event.intervalFromTonic)
       && (firstChord.qualities
         ? firstChord.qualities.includes(previous.quality) && firstChord.qualities.includes(event.quality)
         : chordFamily(previous.quality) === chordFamily(event.quality));
-    if (variant.pattern.length === 1 && sameAsPrevious) continue;
-    const pickupBeats = variant.pickupBeats ?? 0;
+    if (sameAsPrevious) continue;
     if (event.beat - pickupBeats < lastEnd - 1e-6) continue;
-    const anchor = event.intervalFromTonic - variant.pattern[0].root;
+    const anchor = event.intervalFromTonic - firstChord.root;
     if (!matchesAt(timeline, variant, event.beat, anchor, needed, index)) continue;
     spots.push({
       bar: Math.floor(event.beat / 4) + 1, beatOffset: event.beat % 4,
@@ -246,7 +248,7 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
     moduleGroupCounts.set(module.id, groupCount + 1);
     const sleeve = ["oxblood", "amber", "teal"][groupCount % 3];
     group.sleeve = sleeve;
-    const seenChoiceKeys = new Set();
+    const chartsByVariant = new Map();
     const register = (id, form, spots, key, chart, variant, reference) => {
       applications.push({
         id, lickId: module.id, formId: form.id, label: definition.label,
@@ -286,12 +288,13 @@ export function buildPracticeCatalog({ modules, tunes, licks, fragments, applica
         pickupBeats: variant.pickupBeats ?? 0,
       });
       // Prefer the lick's existing excerpt where it satisfies the complete rule.
+      const matchedCharts = chartsByVariant.get(variant.id) ?? new Set();
+      chartsByVariant.set(variant.id, matchedCharts);
       const visitSource = (source) => {
-        const choiceKey = `${variant.id}\0${source.chart.id}`;
-        if (seenChoiceKeys.has(choiceKey)) return;
+        if (matchedCharts.has(source.chart.id)) return;
         const spots = matchApplication(source.form, variant);
         if (!spots.length) return;
-        seenChoiceKeys.add(choiceKey);
+        matchedCharts.add(source.chart.id);
         const id = `${prefix}-${source.chart.id}${index ? `--${variant.id}` : ""}`;
         group.choices.push(register(id, source.form, spots, source.key, source.chart, variant, reference));
       };

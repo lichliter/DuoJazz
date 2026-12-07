@@ -44,6 +44,22 @@ test("correct synthetic track passes around the 80% threshold", () => {
   assert.equal(result.correction, null);
 });
 
+test("timestamp windows retain input-order ties and work on out-of-order takes", () => {
+  const expected = [0, 0.5].map((startBeat, index) => ({
+    midi: 69, beats: 0.5, startBeat, number: index + 1, bar: 1,
+  }));
+  const observations = [
+    { beat: -0.125, hz: 440, amp: 0.2 },
+    { beat: 0.125, hz: 440, amp: 0.2 },
+    { beat: 0.5, hz: 440, amp: 0.2 },
+  ];
+  const grade = (rows) => gradePerformance({ expected, observations: rows, tempo: 96 });
+  assert.deepEqual(grade(observations).notes.map(n => n.timingBeats), [-0.125, 0]);
+  const reversed = observations.toReversed();
+  assert.deepEqual(grade(reversed).notes.map(n => n.timingBeats), [0.125, 0]);
+  assert.ok(observations.every(row => !Object.hasOwn(row, "used")));
+});
+
 test("a little flat within 50 cents still passes; 80 cents fails as flat", () => {
   const expected = expectedNotesFor(learnQuiz());
   const close = gradePerformance({

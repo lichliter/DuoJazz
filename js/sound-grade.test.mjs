@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { gradePerformance } from "./grade.js";
 import { beatsToSeconds } from "./music.js";
 import { TEST_PHRASE, fBluesChords, scheduleCurrent, scheduleNew, scheduleNewSimple } from "./sound-band.js";
-import { addNoiseBurst, addTone, collectPitchTrack, hzFromMidi } from "./sound-yin.js";
+import { addNoiseBurst, addTone, collectPitchTrack, hzFromMidi, yinPitch } from "./sound-yin.js";
 
 const SAMPLE_RATE = 22050;
 const TEMPO = 140;
@@ -89,6 +89,15 @@ function score(pcm) {
   const observations = collectPitchTrack(pcm, SAMPLE_RATE, TEMPO);
   return gradePerformance({ expected: TEST_PHRASE, observations, tempo: TEMPO });
 }
+
+test("YIN keeps the best confidence at the window edge and refines an interior valley", () => {
+  const wave = [0.1, 0.2, 0.3, 0.2, 0.1, -0.1, -0.2, -0.3, -0.2, -0.1];
+  const detect = (length) => yinPitch(Float32Array.from({ length }, (_, i) => wave[i % wave.length]), 22050);
+  assert.deepEqual(detect(20), { hz: 0, confidence: 0.8105263113975525 });
+  assert.deepEqual(detect(22), { hz: 0, confidence: 1 });
+  assert.deepEqual(detect(40), { hz: 2214.9313940700995, confidence: 1 });
+  assert.deepEqual(detect(41), detect(40));
+});
 
 test("test phrase alone still grades as a pass", () => {
   const pcm = new Float32Array(SAMPLE_RATE * 5);

@@ -20,6 +20,7 @@ import {
   slashRecenterDelta,
   smuflChordChar,
   soundingIdsAt,
+  createSoundingCursor,
   playbackTimemap,
   staffCssFromPage,
   STAFF_USER_UNITS,
@@ -79,10 +80,10 @@ test("one fixed Verovio scale keeps a 38–42px staff and does not blow up short
   assert.ok(Math.abs(chorus.pageWidth - cell.pageWidth) < 2);
 });
 
-test("index and gallery load Verovio instead of abcjs", async () => {
+test("the gallery loads Verovio eagerly and the app defers it until engraving", async () => {
   const index = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const gallery = await readFile(new URL("../gallery.html", import.meta.url), "utf8");
-  assert.match(index, /verovio-6.3.0.js/);
+  assert.doesNotMatch(index, /<script[^>]+src="[^"]*verovio/);
   assert.match(gallery, /verovio-6.3.0.js/);
   assert.match(gallery, /id="gallery-size"/);
   assert.match(gallery, /href="#compare"/);
@@ -221,48 +222,54 @@ test("tokens restore the warm palette and keep the iOS type scale", async () => 
   assert.doesNotMatch(hig, /#quick-view-btn,\s*\.quick-view-fab \{\s*display:\s*none/);
 });
 
-test("index and gallery bind Verovio WASM before the page module", async () => {
-  const index = await readFile(new URL("../index.html", import.meta.url), "utf8");
+test("the gallery binds Verovio WASM before the page module", async () => {
   const gallery = await readFile(new URL("../gallery.html", import.meta.url), "utf8");
   const bind = await readFile(new URL("./verovio-bind.js", import.meta.url), "utf8");
   assert.match(bind, /onRuntimeInitialized/);
-  const wasmAt = index.indexOf("verovio-6.3.0.js");
-  const bindAt = index.indexOf("verovio-bind.js");
-  const appAt = index.indexOf("js/app.js");
-  assert.ok(wasmAt >= 0 && bindAt > wasmAt && appAt >= 0 && appAt < wasmAt);
   const gWasm = gallery.indexOf("verovio-6.3.0.js");
   const gBind = gallery.indexOf("verovio-bind.js");
   const gApp = gallery.indexOf("js/gallery.js");
   assert.ok(gWasm >= 0 && gBind > gWasm && gApp > gBind);
 });
 
-test("whenVerovioReady waits for a late WASM runtime instead of rejecting", async () => {
+test("notation requests share the engine download, retry a failure and wait for WASM", async (t) => {
   resetVerovioForTests();
-  const previous = globalThis.verovio;
-  delete globalThis.verovio;
-  try {
-    const pending = whenVerovioReady();
-    let allow = false;
-    class FakeToolkit {
-      constructor() {
-        if (!allow) throw new Error("not ready");
-        this.ok = true;
-      }
-    }
-    const module = {};
-    globalThis.verovio = { module, toolkit: FakeToolkit };
-    assert.equal(verovioModuleIsReady(globalThis.verovio), false);
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    allow = true;
-    module._vrvToolkit_constructor = () => 1;
-    globalThis.verovio.__duojazzReady = true;
-    const tk = await pending;
-    assert.equal(tk.ok, true);
-  } finally {
-    resetVerovioForTests();
-    if (previous === undefined) delete globalThis.verovio;
-    else globalThis.verovio = previous;
+  t.after(resetVerovioForTests);
+  const scripts = [];
+  const doc = Object.assign(new EventTarget(), {
+    createElement(tag) { assert.equal(tag, "script"); return { remove() { this.removed = true; } }; },
+    head: { append(script) { scripts.push(script); } },
+  });
+  for (const [name, value] of [["document", doc], ["verovio", undefined]]) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else delete globalThis[name];
+    });
   }
+  const failed = whenVerovioReady();
+  assert.equal(whenVerovioReady(), failed);
+  assert.equal(scripts.length, 1);
+  assert.equal(scripts[0].src, new URL("./vendor/verovio-6.3.0.js", import.meta.url).href);
+  scripts[0].onerror();
+  await assert.rejects(failed, /not loaded/);
+  assert.equal(scripts[0].removed, true);
+
+  const retry = whenVerovioReady();
+  assert.equal(scripts.length, 2);
+  let initialized = false;
+  const module = { onRuntimeInitialized() { initialized = true; } };
+  class Toolkit { constructor() { assert.ok(initialized); } }
+  globalThis.verovio = { module, toolkit: Toolkit };
+  scripts[1].onload();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(verovioModuleIsReady(), false);
+  module.onRuntimeInitialized();
+  const toolkit = await retry;
+  assert.ok(toolkit instanceof Toolkit);
+  assert.equal(verovioModuleIsReady(), true);
+  assert.equal(await whenVerovioReady(), toolkit);
 });
 
 test("chord symbols compact figbass and internal gaps", () => {
@@ -492,10 +499,10 @@ test("engraving restyles chords then separates overlapping symbols", async () =>
   assert.doesNotMatch(src, /fitChorus/);
 });
 
-test("session paper re-renders once Verovio is ready", async () => {
+test("session paper requests Verovio inside the notation render", async () => {
   const app = await readFile(new URL("./app.js", import.meta.url), "utf8");
   assert.match(app, /whenVerovioReady\(\)\.then\(\(\) => \{/);
-  assert.match(app, /screen === "session"\) renderNotation\(\)/);
+  assert.doesNotMatch(app, /^whenVerovioReady\(/m);
   assert.match(app, /resolveNotationScale\(\)/);
   assert.match(app, /notationScale: resolveNotationScale\(\)/);
 });
@@ -534,6 +541,25 @@ test("timemap highlight picks the event covering the current quarter", () => {
   assert.deepEqual(soundingIdsAt(timemap, 1.1), ["n2"]);
   assert.deepEqual(soundingIdsAt(timemap, 3.5), ["n3"]);
   assert.deepEqual(soundingIdsAt(timemap, -1), []);
+});
+
+test("a playhead cursor handles overlapping notes, equal-time events and loop restarts", () => {
+  const events = [
+    { qstamp: 1, off: ["a"] },
+    { qstamp: -0.5, on: ["a", "b"] },
+    { qstamp: 1, on: ["a"] },
+    { qstamp: 2, off: ["b"] },
+  ];
+  const at = createSoundingCursor(events);
+  const held = at(-0.5);
+  assert.deepEqual(held, ["a", "b"]);
+  assert.equal(at(0.5), held);
+  assert.deepEqual(at(1 - 1e-7), ["b", "a"]);
+  assert.deepEqual(at(3), ["a"]);
+  assert.deepEqual(at(NaN), []);
+  assert.deepEqual(at(-1), []);
+  assert.deepEqual(at(0), held);
+  assert.equal(events[0].qstamp, 1);
 });
 
 test("playhead follows swung pickups and offbeats while keeping tuplets and straight notes on time", () => {

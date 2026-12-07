@@ -152,6 +152,7 @@ test('offline release includes the current application assets', async () => {
   const assets = await releaseAssets();
   assert.equal(await readFile(new URL('../precache.js', import.meta.url), 'utf8'), assets.precache);
   assert.equal(await readFile(new URL('./version.js', import.meta.url), 'utf8'), assets.version);
+  assert.ok(assets.paths.includes('js/vendor/verovio-6.3.0.js'));
   const index = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const settings = index.slice(index.indexOf('id="settings-modal"'), index.indexOf('</dialog>', index.indexOf('id="settings-modal"')));
   assert.match(settings, /id="app-version"[^>]*class="profile-version"/);

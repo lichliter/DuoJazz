@@ -1218,6 +1218,34 @@ test("Note names toggle shows on Learn and Master (and chart practice), stays hi
   assert.equal(footer.hidden, false, "Apply keeps the footer for Note names");
 });
 
+test("playhead repaints on note, chord, and score changes while held frames reuse the staff", () => {
+  let svg = {};
+  const calls = [];
+  const staff = { scrollIntoView: () => calls.push("scroll") };
+  let notes = ["a"];
+  const context = appContext(["updatePlayhead"], {
+    session: { lessonId: "learn-lick" },
+    lastChordTimings: [{ startBeat: 0, endBeat: 1 }, { startBeat: 1, endBeat: 2 }],
+    lastNotationLayout: { barsPerLine: 4 },
+    lastPlayheadSystem: null,
+    paintedPlayhead: null, silentNotes: [], soundingAtBeat: () => notes,
+    applySoundingHighlight: (_, ids) => calls.push(ids.join("")),
+    highlightActiveChords: () => calls.push("harmony"),
+    els: { notation: { querySelector: () => svg, querySelectorAll: () => [staff] } },
+  });
+  const paint = (beats, playing = true) => context.updatePlayhead({ beats, playing, bar: 1, inCountIn: beats < 0 });
+  paint(-0.1);
+  paint(0);
+  paint(0.25);
+  notes = ["b"];
+  paint(0.5);
+  paint(1);
+  svg = {};
+  paint(1.1);
+  paint(1.2, false);
+  assert.deepEqual(calls, ["a", "a", "harmony", "scroll", "b", "harmony", "b", "harmony", "b", "harmony", ""]);
+});
+
 test("renderNotation withholds note names in Master and Chart Practice until notes are revealed", () => {
   const classListStub = () => {
     const classes = new Set();
@@ -1259,7 +1287,8 @@ test("renderNotation withholds note names in Master and Chart Practice until not
     notationGen: 0,
     notationRenderKey: null,
     lastTimemap: [],
-    lastPlaybackTimemap: [],
+    soundingAtBeat: null,
+    paintedPlayhead: null,
     lastChordTimings: [],
     lastNoteIdGroups: [],
     lastNotationLayout: null,

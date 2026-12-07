@@ -561,19 +561,6 @@ function staffDefXml(ctx) {
   return `<staffDef n="1" lines="5" clef.shape="${clef.shape}" clef.line="${clef.line}" keysig="${meiKeysig(ctx.shownKey)}" meter.count="${count}" meter.unit="4"/>`;
 }
 
-function measureBounds(form, bar, isolatedCell, applicationId) {
-  if (isolatedCell) {
-    const barStart = bar * BEATS_PER_BAR;
-    return { barStart, barEnd: Math.min(learnBeatsFor(applicationId), barStart + BEATS_PER_BAR) };
-  }
-  const meter = formMeterBeats(form);
-  if (meter) return { barStart: bar * meter, barEnd: (bar + 1) * meter };
-  const row = formBarStarts(form)[bar];
-  const barStart = row?.start ?? bar * BEATS_PER_BAR;
-  const beats = row?.beats > 0 ? row.beats : BEATS_PER_BAR;
-  return { barStart, barEnd: barStart + beats };
-}
-
 function wrapScore(ctx, body) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">
@@ -621,8 +608,9 @@ function renderFormMei({
     ? reconcileApplyChords(rawChords, { application: app, concertKey, displayMode })
     : rawChords;
   ctx.chords = chords;
+  const length = isolatedCell ? learnBeatsFor(applicationId) : Infinity;
   const barCount = isolatedCell
-    ? Math.max(1, Math.ceil(learnBeatsFor(applicationId) / BEATS_PER_BAR))
+    ? Math.max(1, Math.ceil(length / BEATS_PER_BAR))
     : form.bars.length;
   const items = pitchedItems(
     applicationId,
@@ -670,11 +658,16 @@ function renderFormMei({
   }
 
   const useNotes = mode === "model" || mode === "phrase" || mode === "landing";
-  const meterCount = isolatedCell ? 4 : formMeterBeats(form);
+  const meterCount = isolatedCell ? BEATS_PER_BAR : formMeterBeats(form);
+  const starts = meterCount ? null : formBarStarts(form);
   ctx.meterCount = Number.isInteger(meterCount) && meterCount > 0 ? meterCount : 4;
   for (let bar = 0; bar < barCount; bar += 1) {
     ctx.barState = newBarState(ctx.shownKey);
-    const { barStart, barEnd } = measureBounds(form, bar, isolatedCell, applicationId);
+    const row = starts?.[bar];
+    const barStart = row?.start ?? bar * (meterCount ?? BEATS_PER_BAR);
+    const barEnd = meterCount
+      ? Math.min((bar + 1) * meterCount, length)
+      : barStart + (row?.beats > 0 ? row.beats : BEATS_PER_BAR);
     const barChords = chords.filter((chord) => (
       chord.startBeat < barEnd - 1e-6 && chord.startBeat + chord.durationBeats > barStart + 1e-6
     ));

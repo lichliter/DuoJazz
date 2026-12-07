@@ -286,13 +286,9 @@ export function prepareBar(applicationId) {
 
 export function cueCaption(bar, applicationId = DEFAULT_APPLICATION_ID) {
   const app = applicationById(applicationId);
-  const spots = spotsFor(applicationId);
-  const here = spots.find((spot) => spot.bar === bar);
-  if (here) {
-    if (app.copyKind === "tune") return lickById(here.lickId ?? app.lickId).shortName;
-    return "";
-  }
-  return "";
+  if (app.copyKind !== "tune") return "";
+  const here = spotsFor(applicationId).find((spot) => spot.bar === bar);
+  return here ? lickById(here.lickId ?? app.lickId).shortName : "";
 }
 
 const SHARP_ORDER = ["F", "C", "G", "D", "A", "E", "B"];
@@ -499,18 +495,13 @@ function octaveFitScore(min, max, oct, preferred, floor = REGISTER_FLOOR_MIDI, c
   return below * 100 + above * 8 + Math.abs(oct - preferred) * 0.25;
 }
 
-function candidateOctaves(preferred) {
-  return [preferred - 2, preferred - 1, preferred, preferred + 1, preferred + 2];
-}
-
-function bestOctaveForNotes(notes, tonicPc, preferred, displayMode) {
-  if (!notes.length) return preferred;
+function bestOctaveForRange(min, max, preferred, displayMode) {
   const { floor, ceil } = registerWindow(displayMode);
   let best = preferred;
   let bestScore = Infinity;
-  for (const oct of candidateOctaves(preferred)) {
-    const midis = notes.map((note) => midiForInterval(tonicPc, note.interval, oct));
-    const score = octaveFitScore(Math.min(...midis), Math.max(...midis), oct, preferred, floor, ceil);
+  for (let offset = -2; offset <= 2; offset += 1) {
+    const oct = preferred + offset;
+    const score = octaveFitScore(min + 12 * oct, max + 12 * oct, oct, preferred, floor, ceil);
     if (score < bestScore) {
       bestScore = score;
       best = oct;
@@ -525,13 +516,25 @@ function preferredLickOctave(lick, tonicPc) {
 }
 
 export function lickOctaveForKey(lick, keyPc, displayMode) {
-  return bestOctaveForNotes(lickNoteElements(lick), keyPc, preferredLickOctave(lick, keyPc), displayMode);
+  return octaveForElements(lick, keyPc, lick.elements, displayMode);
 }
 
 export function octaveForSpot(lick, concertTonicPc, spot, elements, displayMode) {
-  const notes = (elements ?? lick.elements).filter((el) => el.type === "note");
   const tonic = wrapPc(concertTonicPc + (spot.anchorInterval ?? 0));
-  return bestOctaveForNotes(notes, tonic, preferredLickOctave(lick, tonic), displayMode);
+  return octaveForElements(lick, tonic, elements ?? lick.elements, displayMode);
+}
+
+function octaveForElements(lick, tonic, elements, displayMode) {
+  const preferred = preferredLickOctave(lick, tonic);
+  let min = Infinity;
+  let max = -Infinity;
+  for (const el of elements) {
+    if (el.type !== "note") continue;
+    const midi = midiForInterval(tonic, el.interval, 0);
+    min = Math.min(min, midi);
+    max = Math.max(max, midi);
+  }
+  return min === Infinity ? preferred : bestOctaveForRange(min, max, preferred, displayMode);
 }
 
 export function spotOctavesFor(applicationId, concertTonicPc, displayMode) {
@@ -548,28 +551,21 @@ export function octaveForApplication(applicationId, concertTonicPc, displayMode)
   const app = applicationById(applicationId);
   const lick = lickForApplication(applicationId);
   const spots = spotsFor(applicationId);
-  const notes = [];
+  let preferred;
+  let min = Infinity;
+  let max = -Infinity;
   spots.forEach((spot, index) => {
     const { elements } = elementsForSpot(app, spot, spots[index + 1]);
     const tonic = wrapPc(concertTonicPc + (spot.anchorInterval ?? 0));
     for (const el of elements) {
-      if (el.type === "note") notes.push({ tonic, interval: el.interval });
+      if (el.type !== "note") continue;
+      preferred ??= preferredLickOctave(lick, tonic);
+      const midi = midiForInterval(tonic, el.interval, 0);
+      min = Math.min(min, midi);
+      max = Math.max(max, midi);
     }
   });
-  if (!notes.length) return lick.octave;
-  const { floor, ceil } = registerWindow(displayMode);
-  const preferred = preferredLickOctave(lick, notes[0].tonic);
-  let best = preferred;
-  let bestScore = Infinity;
-  for (const oct of candidateOctaves(preferred)) {
-    const midis = notes.map((note) => midiForInterval(note.tonic, note.interval, oct));
-    const score = octaveFitScore(Math.min(...midis), Math.max(...midis), oct, preferred, floor, ceil);
-    if (score < bestScore) {
-      bestScore = score;
-      best = oct;
-    }
-  }
-  return best;
+  return preferred == null ? lick.octave : bestOctaveForRange(min, max, preferred, displayMode);
 }
 
 export function melodyMidiForInterval(
@@ -665,13 +661,6 @@ export function applicationBarNumber(applicationId, beat) {
   return barNumberAtBeat(form, beat);
 }
 
-function spotOrigin(applicationId, spot, pickupBeats) {
-  const form = formForApplication(applicationId);
-  const meter = formMeterBeats(form);
-  const barStart = meter ? (spot.bar - 1) * meter : barBeatStart(form, spot.bar);
-  return barStart + (spot.beatOffset ?? 0) - (pickupBeats || 0);
-}
-
 function timelineFromElements(elements, origin, cellTonicInterval, spotIndex, lickKeyQuality = null) {
   let beat = origin;
   const items = [];
@@ -706,10 +695,13 @@ export function phraseTimeline(applicationId, isolated = false) {
     return timelineFromElements(lick.elements, 0 - pickup, app.cellTonicInterval ?? 0, 0, lick.keyQuality);
   }
   const spots = spotsFor(applicationId);
+  const form = formById(app.formId);
+  const meter = formMeterBeats(form);
   const items = [];
   spots.forEach((spot, index) => {
     const { elements, pickupBeats } = elementsForSpot(app, spot, spots[index + 1]);
-    const origin = spotOrigin(applicationId, spot, pickupBeats);
+    const barStart = meter ? (spot.bar - 1) * meter : barBeatStart(form, spot.bar);
+    const origin = barStart + (spot.beatOffset ?? 0) - (pickupBeats || 0);
     const spotLick = lickById(spot.lickId ?? app.lickId);
     items.push(...timelineFromElements(elements, origin, spot.anchorInterval ?? 0, index, spotLick.keyQuality));
   });
@@ -874,9 +866,11 @@ export function learnChords(concertKey, displayMode, applicationId = DEFAULT_APP
 }
 
 export function chordAtBeat(chords, beat) {
-  return [...chords]
-    .reverse()
-    .find((chord) => beat >= chord.startBeat && beat < chord.startBeat + chord.durationBeats);
+  const rows = Array.isArray(chords) ? chords : [...chords];
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const chord = rows[i];
+    if (beat >= chord.startBeat && beat < chord.startBeat + chord.durationBeats) return chord;
+  }
 }
 
 const ALTERED_FLAT_QUALITIES = new Set(["dominant7b9", "dominant7b13", "dominant7alt"]);

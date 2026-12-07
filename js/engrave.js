@@ -42,35 +42,21 @@ function bindRuntimeHook(vrv) {
 function waitForVerovioScript() {
   if (globalThis.verovio) return Promise.resolve(globalThis.verovio);
   return new Promise((resolve, reject) => {
-    const started = Date.now();
-    let timer = null;
-    const cleanup = () => {
-      if (timer) clearTimeout(timer);
-      if (typeof window !== "undefined") window.removeEventListener("load", tick);
-      if (typeof document !== "undefined") {
-        document.removeEventListener("DOMContentLoaded", tick);
-        document.removeEventListener("verovio-ready", tick);
-      }
+    const script = document.createElement("script");
+    script.src = new URL("./vendor/verovio-6.3.0.js", import.meta.url).href;
+    const fail = () => {
+      clearTimeout(timer);
+      script.remove();
+      reject(new Error("Verovio toolkit is not loaded"));
     };
-    const tick = () => {
-      if (globalThis.verovio) {
-        cleanup();
-        resolve(globalThis.verovio);
-        return;
-      }
-      if (Date.now() - started > READY_TIMEOUT_MS) {
-        cleanup();
-        reject(new Error("Verovio toolkit is not loaded"));
-        return;
-      }
-      timer = setTimeout(tick, 40);
+    const timer = setTimeout(fail, READY_TIMEOUT_MS);
+    script.onerror = fail;
+    script.onload = () => {
+      clearTimeout(timer);
+      if (globalThis.verovio) resolve(globalThis.verovio);
+      else fail();
     };
-    if (typeof window !== "undefined") {
-      window.addEventListener("load", tick, { once: true });
-      document.addEventListener("DOMContentLoaded", tick, { once: true });
-      document.addEventListener("verovio-ready", tick);
-    }
-    tick();
+    document.head.append(script);
   });
 }
 
@@ -941,17 +927,37 @@ export function playbackTimemap(timemap, phrase, tempo, swing) {
   return mapped;
 }
 
-export function soundingIdsAt(timemap, qstamp) {
-  if (!Number.isFinite(qstamp) || !Array.isArray(timemap) || !timemap.length) return [];
+/** Own one cursor per playback map. A loop or seek backwards starts a fresh scan. */
+export function createSoundingCursor(timemap) {
   const events = [...timemap].sort((a, b) => (a.qstamp ?? a.tstamp ?? 0) - (b.qstamp ?? b.tstamp ?? 0));
   const on = new Set();
-  for (const ev of events) {
-    const at = ev.qstamp ?? 0;
-    if (at > qstamp + 1e-6) break;
-    for (const id of ev.off ?? []) on.delete(id);
-    for (const id of ev.on ?? []) on.add(id);
-  }
-  return [...on];
+  let next = 0;
+  let previousBeat = -Infinity;
+  let sounding = [];
+  return (beat) => {
+    if (!Number.isFinite(beat)) return [];
+    if (beat < previousBeat) {
+      next = 0;
+      on.clear();
+      sounding = [];
+    }
+    previousBeat = beat;
+    const start = next;
+    while (next < events.length) {
+      const event = events[next];
+      if ((event.qstamp ?? 0) > beat + 1e-6) break;
+      next += 1;
+      for (const id of event.off ?? []) on.delete(id);
+      for (const id of event.on ?? []) on.add(id);
+    }
+    if (next !== start) sounding = [...on];
+    return sounding;
+  };
+}
+
+export function soundingIdsAt(timemap, qstamp) {
+  if (!Array.isArray(timemap) || !timemap.length) return [];
+  return createSoundingCursor(timemap)(qstamp);
 }
 
 export function applySoundingHighlight(root, ids) {

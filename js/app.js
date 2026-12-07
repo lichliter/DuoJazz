@@ -33,7 +33,7 @@ import {
   padViewBoxToInk,
   measureEngraving,
   playbackTimemap,
-  soundingIdsAt,
+  createSoundingCursor,
   whenVerovioReady,
 } from "./engrave.js";
 import {
@@ -190,7 +190,9 @@ let session = null;
 let lastNotationLayout = null;
 let lastPlayheadSystem = null;
 let lastTimemap = [];
-let lastPlaybackTimemap = [];
+let soundingAtBeat = null;
+const silentNotes = [];
+let paintedPlayhead = null;
 let lastChordTimings = [];
 let lastNoteIdGroups = [];
 let audioError = "";
@@ -2164,25 +2166,28 @@ function updatePlayhead(snap = transport.snapshot()) {
   const svg = els.notation.querySelector("svg");
   if (!svg || !session) return;
   const active = snap.playing || snap.paused;
-  if (!active) {
-    applySoundingHighlight(svg, []);
-    lastPlayheadSystem = null;
-    return;
-  }
   const beats = snap.beats ?? 0;
-  applySoundingHighlight(svg, soundingIdsAt(lastPlaybackTimemap, beats));
-  if (snap.inCountIn) return;
-  highlightActiveChords(svg, beats, lastChordTimings);
+  const ids = (active && soundingAtBeat) ? soundingAtBeat(beats) : silentNotes;
+  // chordTimingsFor ends each symbol at the next one's start.
+  const chord = active && !snap.inCountIn ? lastChordTimings.findIndex(
+    (row) => beats >= row.startBeat - 1e-6 && beats < row.endBeat - 1e-6,
+  ) : -1;
+  if (paintedPlayhead?.svg !== svg || paintedPlayhead.ids !== ids || paintedPlayhead.chord !== chord) {
+    applySoundingHighlight(svg, ids);
+    if (chord >= 0) highlightActiveChords(svg, beats, lastChordTimings);
+    paintedPlayhead = { svg, ids, chord };
+  }
+  if (!active) lastPlayheadSystem = null;
+  if (!active || snap.inCountIn) return;
   if (lessonById(session.lessonId).chartPractice) return;
-  const view = sessionPresentation(session);
   const barsOnStaff = lastNotationLayout?.barsPerLine
-    ?? (view.audioStage === "learn" ? 2 : 4);
+    ?? (sessionPresentation(session).audioStage === "learn" ? 2 : 4);
   const barIndex = Math.max(0, (snap.bar ?? 1) - 1);
-  const system = Math.min(
-    Math.max(0, els.notation.querySelectorAll(".staff").length - 1),
-    Math.floor(barIndex / barsOnStaff),
-  );
-  const staff = els.notation.querySelectorAll(".staff")[system];
+  const requestedSystem = Math.floor(barIndex / barsOnStaff);
+  if (requestedSystem === lastPlayheadSystem) return;
+  const staffs = els.notation.querySelectorAll(".staff");
+  const system = Math.min(Math.max(0, staffs.length - 1), requestedSystem);
+  const staff = staffs[system];
   if (staff && lastPlayheadSystem !== system) {
     lastPlayheadSystem = system;
     staff.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
@@ -2347,7 +2352,8 @@ function renderNotation() {
     notationGen += 1;
     notationRenderKey = null;
     lastTimemap = [];
-    lastPlaybackTimemap = [];
+    soundingAtBeat = null;
+    paintedPlayhead = null;
     lastChordTimings = [];
     lastNoteIdGroups = [];
     els.notation.replaceChildren();
@@ -2398,7 +2404,7 @@ function renderNotation() {
   }
   notationRenderKey = renderKey;
   lastTimemap = [];
-  lastPlaybackTimemap = [];
+  soundingAtBeat = null;
   lastChordTimings = chordTimingsFor(session);
   lastNotationLayout = {
     ...layout,
@@ -2423,6 +2429,7 @@ function renderNotation() {
       phraseStartBar: lastNotationLayout.phraseStartBar,
       phraseBars: lastNotationLayout.phraseBars,
     };
+    paintedPlayhead = null;
     lastEngraveMs = engraved.elapsedMs;
     lastTimemap = engraved.timemap ?? [];
     updatePlaybackTimemap();
@@ -2441,7 +2448,7 @@ function updatePlaybackTimemap() {
   const lesson = lessonById(session.lessonId);
   const isolated = sessionEngraveSpec(session).mei === "phrase";
   const phrase = phraseEvents(lesson.applicationId, isolated);
-  lastPlaybackTimemap = playbackTimemap(lastTimemap, phrase, session.tempo, session.swing);
+  soundingAtBeat = createSoundingCursor(playbackTimemap(lastTimemap, phrase, session.tempo, session.swing));
 }
 
 function renderInstruments() {
@@ -2495,7 +2502,7 @@ function applyInstrument(instrumentId) {
   else if (restart) start(false);
 }
 
-function renderCopy(snap = transport.snapshot()) {
+function renderCopy() {
   els.swing.checked = prefs.swing;
   els.metronome.checked = prefs.metronome;
   renderInstruments();
@@ -2925,7 +2932,7 @@ function render(snap = transport.snapshot()) {
   if (els.charts) els.charts.setAttribute("aria-hidden", String(!onCharts));
   const moduleName = session ? moduleForLesson(session.lessonId).name : "DuoJazz";
   document.title = screen === "home" ? "DuoJazz" : `DuoJazz · ${moduleName} session`;
-  renderCopy(snap);
+  renderCopy();
   if (onHome) renderHome();
   if (onCharts) {
     const visible = chartScreenIsOpen(nav.tune, CHART_LIBRARY, rotationChart());
@@ -3123,9 +3130,7 @@ transport.onUpdate = (snap) => {
   playback.paused = snap.paused;
   playback.ended = Boolean(snap.ended);
   if (!session || session.screen !== "session") return;
-  renderCopy(snap);
-  renderPrimary();
-  renderHearIt();
+  renderPrimary(snap);
   renderMeter(snap);
   if (isTimedChart()) renderTimedPosition(snap);
   updatePlayhead(snap);
@@ -3881,9 +3886,6 @@ try {
 } catch (error) {
   console.error(error);
 }
-whenVerovioReady().then(() => {
-  if (session?.screen === "session") renderNotation();
-}).catch(() => {});
 document.documentElement.dataset.appBooted = "1";
 clearTimeout(window.__duojazzBootTimer);
 void initAccount({

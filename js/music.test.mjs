@@ -15,6 +15,7 @@ import {
   phraseEvents,
   writtenKeyFromConcert,
   chordDisplayName,
+  chordAtBeat,
   midiForInterval,
   melodyMidiForInterval,
   melodyOctaveOffset,
@@ -59,6 +60,16 @@ import {
   phraseMeasureCount,
 } from "./music.js";
 import { LESSONS } from "./registry.js";
+
+test("chord lookup gives the last overlapping symbol priority and excludes its end beat", () => {
+  const held = { startBeat: 0, durationBeats: 4 };
+  const overlap = { startBeat: 1, durationBeats: 1 };
+  const chords = Object.freeze([held, overlap]);
+  assert.equal(chordAtBeat(chords, 1), overlap);
+  assert.equal(chordAtBeat(chords, 2), held);
+  assert.equal(chordAtBeat(new Set(chords), 1), overlap);
+  assert.equal(chordAtBeat(chords, 4), undefined);
+});
 
 test("Cry Me a River cell is one bar of 9–1–5–♭3–2–1, not the repo enclosure", () => {
   assert.equal(phraseDurationBeats(), 4);

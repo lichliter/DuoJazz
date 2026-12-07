@@ -16,45 +16,32 @@ export function yinPitch(buf, sampleRate) {
   const n = buf.length;
   const half = n >> 1;
   if (half < 4 || !(sampleRate > 0)) return { hz: 0, confidence: 0 };
-  const d = new Float32Array(half);
-  for (let tau = 1; tau < half; tau += 1) {
+  let running = 0;
+  let left = 1;
+  let middle = 1;
+  let best = 1;
+  for (let lag = 1; lag < half; lag += 1) {
     let sum = 0;
     for (let i = 0; i < half; i += 1) {
-      const delta = buf[i] - buf[i + tau];
+      const delta = buf[i] - buf[i + lag];
       sum += delta * delta;
     }
-    d[tau] = sum;
-  }
-  d[0] = 1;
-  let running = 0;
-  for (let tau = 1; tau < half; tau += 1) {
-    running += d[tau];
-    d[tau] = running > 0 ? (d[tau] * tau) / running : 1;
-  }
-  let tau = -1;
-  for (let i = 2; i < half; i += 1) {
-    if (d[i] < YIN_THRESHOLD) {
-      tau = i;
-      while (tau + 1 < half && d[tau + 1] < d[tau]) tau += 1;
-      break;
+    // Retain the Float32 rounding of both stages of the YIN difference table.
+    const difference = Math.fround(sum);
+    running += difference;
+    const right = running > 0 ? Math.fround(difference * lag / running) : 1;
+    if (lag === 2 || (lag > 2 && right < best)) best = right;
+    if (lag > 2 && middle < YIN_THRESHOLD && !(right < middle)) {
+      const tau = lag - 1;
+      const denom = 2 * middle - right - left;
+      const period = denom ? tau + (right - left) / (2 * denom) : tau;
+      const confidence = Math.max(0, Math.min(1, 1 - middle));
+      return { hz: period > 0 ? sampleRate / period : 0, confidence };
     }
+    left = middle;
+    middle = right;
   }
-  if (tau < 0 || tau >= half - 1) {
-    let best = 2;
-    for (let i = 3; i < half; i += 1) if (d[i] < d[best]) best = i;
-    const confidence = Math.max(0, Math.min(1, 1 - d[best]));
-    return { hz: 0, confidence };
-  }
-  const x0 = tau - 1;
-  const x2 = tau + 1;
-  const s0 = d[x0];
-  const s1 = d[tau];
-  const s2 = d[x2];
-  const denom = 2 * s1 - s2 - s0;
-  const better = denom ? tau + (s2 - s0) / (2 * denom) : tau;
-  const confidence = Math.max(0, Math.min(1, 1 - d[tau]));
-  if (!(better > 0)) return { hz: 0, confidence };
-  return { hz: sampleRate / better, confidence };
+  return { hz: 0, confidence: Math.max(0, Math.min(1, 1 - best)) };
 }
 
 export function yinFrequency(buf, sampleRate) {
