@@ -34,6 +34,7 @@ import {
   measureEngraving,
   playbackTimemap,
   createSoundingCursor,
+  preloadVerovioAfterPaint,
   whenVerovioReady,
 } from "./engrave.js";
 import {
@@ -3888,6 +3889,7 @@ try {
 }
 document.documentElement.dataset.appBooted = "1";
 clearTimeout(window.__duojazzBootTimer);
+preloadVerovioAfterPaint();
 void initAccount({
   settings: cloudSettings,
   onSettings: applyAccountSettings,

@@ -27,6 +27,7 @@ import {
   svgHasBowingMarks,
   verovioModuleIsReady,
   verovioOptions,
+  preloadVerovioAfterPaint,
   whenVerovioReady,
 } from "./engrave.js";
 import { notationLayout, PORTRAIT_STAFF_PX, STAFF_PX } from "./lesson.js";
@@ -272,6 +273,43 @@ test("notation requests share the engine download, retry a failure and wait for 
   assert.equal(await whenVerovioReady(), toolkit);
 });
 
+test("preloadVerovioAfterPaint defers loading until after the first paint and absorbs errors", async () => {
+  const events = [];
+  let rafCb = null;
+  let timerCb = null;
+  let timerDelay = null;
+  preloadVerovioAfterPaint({
+    raf: (cb) => { events.push("raf"); rafCb = cb; },
+    schedule: (cb, ms) => { events.push("schedule"); timerCb = cb; timerDelay = ms; },
+    load: () => {
+      events.push("load");
+      return Promise.reject(new Error("offline"));
+    },
+  });
+  assert.deepEqual(events, ["raf"]);
+  assert.equal(timerCb, null);
+
+  rafCb();
+  assert.deepEqual(events, ["raf", "schedule"]);
+  assert.equal(timerDelay, 0);
+
+  timerCb();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, ["raf", "schedule", "load"]);
+
+  const fallbackEvents = [];
+  let fallbackCb = null;
+  preloadVerovioAfterPaint({
+    raf: undefined,
+    schedule: (cb, ms) => { fallbackEvents.push(`schedule:${ms}`); fallbackCb = cb; },
+    load: () => { fallbackEvents.push("load"); return Promise.resolve(); },
+  });
+  assert.deepEqual(fallbackEvents, ["schedule:0"]);
+  fallbackCb();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fallbackEvents, ["schedule:0", "load"]);
+});
+
 test("chord symbols compact figbass and internal gaps", () => {
   assert.equal(compactChordSymbol("B♭  maj7"), "B♭△7");
   assert.equal(compactChordSymbol("B\uEA64 maj7"), "B♭△7");
@@ -499,10 +537,11 @@ test("engraving restyles chords then separates overlapping symbols", async () =>
   assert.doesNotMatch(src, /fitChorus/);
 });
 
-test("session paper requests Verovio inside the notation render", async () => {
+test("session paper requests Verovio inside the notation render and warms it after first paint", async () => {
   const app = await readFile(new URL("./app.js", import.meta.url), "utf8");
   assert.match(app, /whenVerovioReady\(\)\.then\(\(\) => \{/);
   assert.doesNotMatch(app, /^whenVerovioReady\(/m);
+  assert.match(app, /dataset\.appBooted = "1"[\s\S]{0,120}preloadVerovioAfterPaint\(\);/);
   assert.match(app, /resolveNotationScale\(\)/);
   assert.match(app, /notationScale: resolveNotationScale\(\)/);
 });

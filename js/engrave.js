@@ -118,6 +118,26 @@ export function whenVerovioReady() {
   return toolkitPromise;
 }
 
+/** Preload Verovio right after the first paint so opening the first lesson avoids a layout jump. */
+export function preloadVerovioAfterPaint({
+  raf = globalThis.requestAnimationFrame,
+  schedule = globalThis.setTimeout,
+  load = whenVerovioReady,
+} = {}) {
+  const start = () => {
+    Promise.resolve().then(load).catch(() => {});
+  };
+  if (typeof raf === "function") {
+    raf(() => {
+      if (typeof schedule === "function") schedule(start, 0);
+      else start();
+    });
+    return;
+  }
+  if (typeof schedule === "function") schedule(start, 0);
+  else start();
+}
+
 export function resetVerovioForTests() {
   toolkit = null;
   toolkitPromise = null;
