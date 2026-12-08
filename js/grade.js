@@ -128,7 +128,10 @@ function timedOnsets(observations, tempo) {
     const midi = Math.round(midiFromHz(frame.hz));
     if (midi !== pitch || frame.beat - lastBeat >= releaseGap || frame.amp >= 2 * trough) {
       pitch = midi;
-      if (frame.beat >= 0) onsets.push({ ...frame });
+      // The worklet stamps a frame at the middle of its window, so an on-time
+      // downbeat can arrive a few hundredths of a beat early. Attacks before
+      // the timing window, including count-in holds, are still rejected later.
+      onsets.push({ ...frame });
       peak = frame.amp;
       trough = Infinity;
     } else if (frame.amp < peak * 0.5) {
@@ -194,25 +197,40 @@ function classifyPitch(cents) {
   return { ok: false, kind: cents < 0 ? "flat" : "sharp" };
 }
 
-function gradeNoteWithPool(note, pool, tempo, strictTiming = false, nextStartBeat = Infinity, ordered = false) {
-  const windowBeats = strictTiming ? Math.min(timingWindowBeats(tempo), note.beats * 0.45) : timingWindowBeats(tempo);
-  const onset = pickOnset(pool, note, windowBeats, strictTiming, nextStartBeat, ordered);
-  if (!onset) {
-    return {
-      ...note,
-      heard: false,
-      passed: false,
-      octaveError: false,
-      cents: null,
-      timingBeats: null,
-      kind: "silence",
-    };
-  }
+function strictWindowBeats(note, tempo) {
+  return Math.min(timingWindowBeats(tempo), note.beats * 0.45);
+}
 
+// Diagnostic only: an onset just outside this note's pass window explains an
+// early or late miss on a stepped chart. Pass windows of the notes on either
+// side, and onsets already claimed by grading, stay with those notes.
+function outsideOnset(pool, note, prev, next, tempo) {
+  const windowBeats = strictWindowBeats(note, tempo);
+  const passStart = note.startBeat - windowBeats;
+  const passEnd = note.startBeat + windowBeats;
+  const prevEnd = prev ? prev.startBeat + strictWindowBeats(prev, tempo) : -Infinity;
+  const nextStart = next ? next.startBeat - strictWindowBeats(next, tempo) : Infinity;
+  const reach = Math.max(note.beats, 1);
+  let best = null;
+  let bestDist = Infinity;
+  for (const row of pool) {
+    if (row.used || !isUsableObservation(row)) continue;
+    if (row.beat >= passStart && row.beat <= passEnd) continue;
+    if (row.beat <= prevEnd || row.beat >= nextStart) continue;
+    if (row.beat < passStart - reach || row.beat > passEnd + reach) continue;
+    const dist = Math.abs(row.beat - note.startBeat);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = row;
+    }
+  }
+  return best;
+}
+
+function gradePickedOnset(note, onset, windowBeats) {
   const timingBeats = onset.beat - note.startBeat;
   const late = timingBeats > windowBeats;
   const early = timingBeats < -windowBeats;
-
   const centsRaw = centsBetween(onset.hz, note.midi);
   const midiHeard = midiFromHz(onset.hz);
   const octaveError = midiHeard != null && wrapMidi(midiHeard) === wrapMidi(note.midi)
@@ -237,7 +255,26 @@ function gradeNoteWithPool(note, pool, tempo, strictTiming = false, nextStartBea
     cents,
     timingBeats,
     kind,
+    heardMidi: midiHeard != null ? Math.round(midiHeard) : null,
   };
+}
+
+function gradeNoteWithPool(note, pool, tempo, strictTiming = false, nextStartBeat = Infinity, ordered = false) {
+  const windowBeats = strictTiming ? strictWindowBeats(note, tempo) : timingWindowBeats(tempo);
+  const onset = pickOnset(pool, note, windowBeats, strictTiming, nextStartBeat, ordered);
+  if (!onset) {
+    return {
+      ...note,
+      heard: false,
+      passed: false,
+      octaveError: false,
+      cents: null,
+      timingBeats: null,
+      kind: "silence",
+      heardMidi: null,
+    };
+  }
+  return gradePickedOnset(note, onset, windowBeats);
 }
 
 export function gradeNote(note, observations, tempo) {
@@ -311,6 +348,7 @@ export function chartPassFeedback(expected, tempo, { writtenOctave = false } = {
   const bars = [...byBar.values()];
   let index = 0;
   return (beat, observations) => {
+    const strictOctave = typeof writtenOctave === "function" ? Boolean(writtenOctave()) : Boolean(writtenOctave);
     while (index < bars.length) {
       const notes = bars[index];
       const last = notes.at(-1);
@@ -326,12 +364,109 @@ export function chartPassFeedback(expected, tempo, { writtenOctave = false } = {
         tempo,
         strictTiming: true,
       });
-      if (!result.notes.every((note) => note.passed && (!writtenOctave || !note.octaveError))) return false;
+      if (!result.notes.every((note) => note.passed && (!strictOctave || !note.octaveError))) return false;
       index += 1;
       return true;
     }
     return false;
   };
+}
+
+function chartFailureFor(bad, writtenOctave) {
+  if (bad.kind === "silence" || bad.kind === "miss") {
+    return { index: bad.index, kind: "silence", expectedMidi: bad.midi, heardMidi: null, cents: null };
+  }
+  if (bad.kind === "early") {
+    return { index: bad.index, kind: "early", expectedMidi: bad.midi, heardMidi: bad.heardMidi, cents: bad.cents };
+  }
+  if (bad.kind === "late") {
+    return { index: bad.index, kind: "late", expectedMidi: bad.midi, heardMidi: bad.heardMidi, cents: bad.cents };
+  }
+  if (writtenOctave && bad.octaveError && bad.passed) {
+    const heard = bad.heardMidi ?? bad.midi;
+    return {
+      index: bad.index,
+      kind: heard > bad.midi ? "wrong-octave-high" : "wrong-octave-low",
+      expectedMidi: bad.midi,
+      heardMidi: bad.heardMidi,
+      cents: bad.cents,
+    };
+  }
+  if (bad.kind === "flat" || bad.kind === "sharp") {
+    // Hidden practice hears any octave, so fold into [-600, +600). A semitone
+    // is a different note; float error sits just either side of 100¢.
+    const effectiveCents = !writtenOctave && Number.isFinite(bad.cents)
+      ? (((bad.cents % 1200) + 1800) % 1200) - 600
+      : bad.cents;
+    if (!Number.isFinite(effectiveCents) || Math.abs(effectiveCents) >= 99.5) {
+      return {
+        index: bad.index,
+        kind: "wrong-note",
+        expectedMidi: bad.midi,
+        heardMidi: bad.heardMidi,
+        cents: Number.isFinite(effectiveCents) ? effectiveCents : bad.cents ?? null,
+      };
+    }
+    if (effectiveCents < 0) {
+      return {
+        index: bad.index,
+        kind: effectiveCents <= -80 ? "very-flat" : "slightly-flat",
+        expectedMidi: bad.midi,
+        heardMidi: bad.heardMidi,
+        cents: effectiveCents,
+      };
+    }
+    return {
+      index: bad.index,
+      kind: effectiveCents >= 80 ? "very-sharp" : "slightly-sharp",
+      expectedMidi: bad.midi,
+      heardMidi: bad.heardMidi,
+      cents: effectiveCents,
+    };
+  }
+  return {
+    index: bad.index,
+    kind: bad.kind,
+    expectedMidi: bad.midi,
+    heardMidi: bad.heardMidi ?? null,
+    cents: bad.cents ?? null,
+  };
+}
+
+/** Why a timed chart bar did not pass, or null when the player was silent. */
+export function chartBarFailure(expected, observations, tempo, { writtenOctave = false } = {}) {
+  if (!expected.length) return null;
+  // Keep lead-in frames so a held tail stays one attack at its original beat.
+  const onsets = timedOnsets(observations, tempo);
+  const first = expected[0];
+  const last = expected.at(-1);
+  // Virtual neighbors across both barlines keep the previous chord's final note
+  // and the next chord's anticipated downbeat out of this bar's diagnosis.
+  const prevBarNote = { startBeat: first.startBeat - last.beats, beats: last.beats };
+  const nextBarNote = { startBeat: last.startBeat + last.beats, beats: first.beats };
+  const prevBarEnd = prevBarNote.startBeat + strictWindowBeats(prevBarNote, tempo);
+  const nextBarStart = nextBarNote.startBeat - strictWindowBeats(nextBarNote, tempo);
+  if (!onsets.some((onset) => onset.beat > prevBarEnd && onset.beat < nextBarStart)) return null;
+  const ordered = onsets.every((row, index) => Number.isFinite(row.beat) && (!index || onsets[index - 1].beat <= row.beat));
+  const notes = expected.map((note, index) =>
+    gradeNoteWithPool(note, onsets, tempo, true, expected[index + 1]?.startBeat, ordered));
+  const badIndex = notes.findIndex((note) => !note.passed || (writtenOctave && note.octaveError));
+  if (badIndex < 0) return null;
+  let bad = notes[badIndex];
+  if (bad.kind === "silence") {
+    const onset = outsideOnset(
+      onsets,
+      expected[badIndex],
+      expected[badIndex - 1] ?? prevBarNote,
+      expected[badIndex + 1] ?? nextBarNote,
+      tempo,
+    );
+    if (onset) {
+      onset.used = true;
+      bad = gradePickedOnset(expected[badIndex], onset, strictWindowBeats(expected[badIndex], tempo));
+    }
+  }
+  return chartFailureFor(bad, writtenOctave);
 }
 
 export function gradeSession(session, observations) {

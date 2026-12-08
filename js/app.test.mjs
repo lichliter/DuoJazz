@@ -5,7 +5,7 @@ import vm from "node:vm";
 import * as sessions from "./session.js";
 import * as medals from "./medals.js";
 import * as followers from "./follow.js";
-import { chartPassFeedback, expectedNotesFor, hzFromMidi, synthTrack } from "./grade.js";
+import { chartBarFailure, chartPassFeedback, expectedNotesFor, hzFromMidi, synthTrack } from "./grade.js";
 import { PitchMonitor, micCopy } from "./pitch.js";
 import { displayKey, getKey, phraseSpanBars } from "./music.js";
 import { instrumentOrDefault } from "./instruments.js";
@@ -16,6 +16,7 @@ import {
   RETRY_MS,
   afterFail,
   hearDemoGesture,
+  afterPass,
   isLastRapidKey,
   passSchedule,
   rapidFireButton,
@@ -26,7 +27,7 @@ import {
 import { parseTabState } from "./tabs.js";
 import { storageWarning, writeStoredJson } from "./storage.js";
 import { formatApplySessionHeader } from "./application-harmony.js";
-import { applicationById, chartById, CHART_LIBRARY, lickById, PRACTICE_CATALOG } from "./registry.js";
+import { applicationById, chartById, CHART_LIBRARY, CHART_MODULES, lickById, PRACTICE_CATALOG } from "./registry.js";
 import { sessionVinylTier } from "./app-wrapup.js";
 import { createHomeView } from "./app-home.js";
 import { chartKeyChoices } from "./charts.js";
@@ -40,6 +41,7 @@ function appContext(names, overrides = {}) {
     ...sessions,
     ...medals,
     ...followers,
+    chartBarFailure,
     chartPassFeedback,
     expectedNotesFor,
     instrumentOrDefault,
@@ -65,8 +67,17 @@ function appContext(names, overrides = {}) {
     wrapupBanner: null,
     session: null,
     timedRunActive: false,
+    chartLearnAdvance: null,
+    chartLearnAdvancePeeked: false,
+    chartLearnStop: null,
     notesRevealed: false,
     notesPeeked: false,
+    debugOn: false,
+    cue: null,
+    cueSeq: 0,
+    renderCue: noop,
+    renderLive: noop,
+    sessionKeyToken: () => "",
     els: { storageNotice: { textContent: "", hidden: true } },
     render: noop,
     halt: noop,
@@ -75,7 +86,7 @@ function appContext(names, overrides = {}) {
     openSettings: noop,
     ...overrides,
   });
-  for (const name of ["isTimedChart", "isChartLearn", "isApplySession", ...names]) {
+  for (const name of ["isTimedChart", "isChartLearn", "isChartPractice", "isChartStep", "isApplySession", ...names]) {
     const match = new RegExp(`^(?:async )?function ${name}\\(`, "m").exec(source);
     assert.ok(match, `Actual app function ${name} exists`);
     const end = source.indexOf("\n}", match.index) + 2;
@@ -440,6 +451,643 @@ test("beginTimedChart holds signal across count-in/backing and discards pre-star
     }
     assert.equal(monitor.state, "listening", lessonId);
   }
+});
+
+function chartPracticeSequence(count) {
+  const lessons = CHART_MODULES.find((module) => module.id === "chart-blue-bossa")
+    .lessons.filter((lesson) => lesson.chartPractice);
+  assert.ok(lessons.length >= count);
+  const sequence = lessons.slice(0, count).map((lesson) => ({
+    lessonId: lesson.id,
+    keyId: lesson.defaultKeyId,
+  }));
+  assert.equal(sequence[0].lessonId, "tones-chart-blue-bossa-0-master");
+  return {
+    sequence,
+    session: {
+      ...sessions.createSession({
+        lessonId: sequence[0].lessonId,
+        startKeyId: sequence[0].keyId,
+        tempo: 96,
+        swing: false,
+      }),
+      sequence,
+      sequenceIndex: 0,
+      sequenceMarks: [],
+    },
+  };
+}
+
+function chartCredit(mastery, lessonId) {
+  const row = mastery.lessons[lessonId] ?? { passedKeys: [], learnedKeys: [] };
+  return { passed: [...row.passedKeys], learned: [...row.learnedKeys] };
+}
+
+function chartStepHarness(session, { auto = true } = {}) {
+  let nextSegment = null;
+  let dings = 0;
+  let started = 0;
+  const timeouts = [];
+  const transport = {
+    playing: false,
+    chorusLengthBeats: 4,
+    ensure: async () => {},
+    prepareBacking: async () => ({ status: "ready" }),
+    async start(_config, options) {
+      nextSegment = options.nextSegment;
+      transport.playing = true;
+    },
+    stop() { transport.playing = false; },
+    playSuccessDing() { dings += 1; },
+  };
+  const monitor = {
+    observations: [],
+    holdSignal: false,
+    recordObservations: true,
+    isLive: () => true,
+    start: async () => {},
+    stop() {},
+    reset(frames = []) { this.observations = Array.isArray(frames) ? frames.map((frame) => ({ ...frame })) : []; },
+    onFrame() {},
+  };
+  const context = appContext([
+    "clearMasteryPreview",
+    "sessionKeyToken",
+    "recordPassIfNeeded",
+    "recordRapidPass",
+    "halt",
+    "applySession",
+    "beginTimedChart",
+    "handleTransportEnded",
+  ], {
+    session,
+    prefs: { ...sessions.defaultPrefs(), auto },
+    startGen: 0,
+    timedRunActive: false,
+    chartLearnAdvance: null,
+    chartLearnAdvancePeeked: false,
+    chartLearnStop: null,
+    notesRevealed: false,
+    notesPeeked: false,
+    mastery: medals.emptyMastery(),
+    masteryPreview: null,
+    wrapupBanner: null,
+    lastSessionSlot: "",
+    cue: null,
+    lastRenderedCueSeq: 0,
+    hearDemo: false,
+    recordBacking: false,
+    finishing: false,
+    samplesLoading: false,
+    rapidPhase: "idle",
+    attempt: null,
+    applySpotter: null,
+    debugOn: false,
+    takeLog: null,
+    audioError: "",
+    playback: { playing: false, paused: false, ended: false },
+    transport,
+    monitor,
+    resetPitchTake: noop,
+    persist: noop,
+    render: noop,
+    renderPrimary: noop,
+    renderHearIt: noop,
+    renderStorageNotice: noop,
+    closeTakeRecorder: noop,
+    clearRapidTimers: noop,
+    saveMastery: noop,
+    afterPass,
+    start() { started += 1; },
+    window: {
+      setTimeout(_fn, ms) { timeouts.push(ms); return 1; },
+      setInterval() { timeouts.push("interval"); return 1; },
+      clearTimeout: noop,
+      clearInterval: noop,
+      scrollTo: noop,
+    },
+    els: {
+      storageNotice: { textContent: "", hidden: true },
+      celebrate: { hidden: true },
+      primary: { disabled: false },
+      wrapup: { scrollTop: 0 },
+    },
+  });
+  return {
+    context,
+    timeouts,
+    get dings() { return dings; },
+    get started() { return started; },
+    segment() { return nextSegment; },
+    async begin() { await context.beginTimedChart(); },
+    play(octave = 0) {
+      const notes = expectedNotesFor(context.session);
+      for (const frame of synthTrack(notes, { octave })) {
+        context.monitor.observations.push(frame);
+        context.monitor.onFrame(frame);
+      }
+      return notes;
+    },
+    playUntilAccept(octave, beforeAccept) {
+      const notes = expectedNotesFor(context.session);
+      const open = notes.at(-1).startBeat;
+      let armed = false;
+      for (const frame of synthTrack(notes, { octave })) {
+        if (!armed && frame.beat >= open) {
+          armed = true;
+          beforeAccept();
+        }
+        context.monitor.observations.push(frame);
+        context.monitor.onFrame(frame);
+      }
+      return notes;
+    },
+  };
+}
+
+test("beginListening runs Chart Practice in time when Auto is on and follows notes when Auto is off", async () => {
+  const practice = sessions.createSession({ lessonId: "tones-chart-blue-bossa-0-master", tempo: 96 });
+  let timed = 0;
+  const context = appContext(["beginListening"], {
+    session: practice,
+    prefs: { ...sessions.defaultPrefs(), auto: true },
+    clearMasteryPreview: noop,
+    beginTimedChart() { timed += 1; },
+    beginPracticeLoop() { throw new Error("lick practice"); },
+    beginApplyLoop() { throw new Error("apply"); },
+  });
+  assert.equal(context.isChartPractice(), true);
+  assert.equal(context.isChartLearn(), false);
+  assert.equal(context.isChartStep(), true);
+  await context.beginListening();
+  assert.equal(timed, 1);
+
+  context.session = sessions.createSession({ lessonId: "tones-chart-blue-bossa-0-learn", tempo: 96 });
+  assert.equal(context.isChartLearn(), true);
+  assert.equal(context.isChartPractice(), false);
+  assert.equal(context.isChartStep(), true);
+  await context.beginListening();
+  assert.equal(timed, 2);
+
+  context.session = sessions.createSession({ lessonId: "tones-chart-blue-bossa-timed-master", tempo: 96 });
+  assert.equal(context.isTimedChart(), true);
+  assert.equal(context.isChartStep(), false);
+  await context.beginListening();
+  assert.equal(timed, 3);
+
+  for (const lessonId of ["tones-chart-blue-bossa-0-master", "tones-chart-blue-bossa-0-learn"]) {
+    const off = listeningContext({
+      session: sessions.createSession({ lessonId, tempo: 96 }),
+      prefs: { ...sessions.defaultPrefs(), auto: false },
+      beginTimedChart() { throw new Error(`${lessonId} should follow notes when Auto is off`); },
+    });
+    await off.context.beginListening();
+    assert.equal(off.context.rapidPhase, "listening", lessonId);
+    assert.ok(off.context.attempt, lessonId);
+    assert.equal(off.context.rapidPhase === "celebrate", false, lessonId);
+  }
+});
+
+test("Chart Learn keeps the written octave and Chart Master still accepts any octave", async () => {
+  const learn = chartStepHarness(sessions.createSession({
+    lessonId: "tones-chart-blue-bossa-0-learn",
+    tempo: 96,
+    swing: false,
+  }));
+  await learn.begin();
+  assert.equal(typeof learn.segment(), "function");
+  learn.play(1);
+  assert.equal(learn.dings, 0);
+  const repeat = learn.segment()();
+  assert.ok(repeat);
+  repeat.onStart();
+  assert.equal(learn.context.session.lessonId, "tones-chart-blue-bossa-0-learn");
+  learn.play(0);
+  assert.equal(learn.dings, 1);
+
+  const master = chartStepHarness(sessions.createSession({
+    lessonId: "tones-chart-blue-bossa-timed-master",
+    tempo: 96,
+    swing: false,
+  }));
+  await master.begin();
+  assert.equal(master.segment(), null);
+  const notes = master.play(1);
+  const bars = new Set(notes.map((note) => note.bar)).size;
+  assert.equal(master.dings, bars);
+  assert.equal(master.context.rapidPhase, "listening");
+});
+
+test("Chart Practice advances on the downbeat without a celebration pause", async () => {
+  const { session, sequence } = chartPracticeSequence(3);
+  const harness = chartStepHarness(session);
+  const { context } = harness;
+  await harness.begin();
+  assert.equal(typeof harness.segment(), "function");
+  assert.equal(context.rapidPhase, "listening");
+
+  const id0 = sequence[0].lessonId;
+  const key0 = sessions.currentKeyId(context.session);
+  harness.play(1);
+  assert.equal(harness.dings, 1);
+  assert.equal(chartCredit(context.mastery, id0).passed.includes(key0), false);
+  context.notesRevealed = true;
+  context.notesPeeked = true;
+  const first = harness.segment()();
+  assert.ok(first);
+  first.onStart();
+  assert.equal(context.session.lessonId, sequence[1].lessonId);
+  assert.equal(context.session.sequenceMarks[0], "passed");
+  assert.deepEqual(chartCredit(context.mastery, id0), { passed: [key0], learned: [] });
+  assert.equal(context.notesRevealed, false);
+  assert.equal(context.notesPeeked, false);
+  assert.equal(context.rapidPhase, "listening");
+  assert.equal(context.els.celebrate.hidden, true);
+  assert.equal(harness.started, 0);
+
+  const id1 = sequence[1].lessonId;
+  const key1 = sessions.currentKeyId(context.session);
+  harness.playUntilAccept(1, () => {
+    context.notesRevealed = true;
+    context.notesPeeked = true;
+  });
+  assert.equal(harness.dings, 1);
+  assert.equal(context.session.lessonId, id1);
+  const missed = harness.segment()();
+  assert.ok(missed);
+  missed.onStart();
+  assert.equal(context.session.lessonId, id1);
+  assert.equal(context.notesRevealed, true);
+  assert.equal(chartCredit(context.mastery, id1).passed.length, 0);
+  harness.play(0);
+  assert.equal(harness.dings, 2);
+  const second = harness.segment()();
+  assert.ok(second);
+  second.onStart();
+  assert.equal(context.session.lessonId, sequence[2].lessonId);
+  assert.equal(context.session.sequenceMarks[1], "peeked");
+  assert.deepEqual(chartCredit(context.mastery, id1), { passed: [], learned: [key1] });
+  assert.equal(context.notesRevealed, false);
+  assert.equal(context.notesPeeked, false);
+  assert.equal(context.rapidPhase, "listening");
+
+  const id2 = sequence[2].lessonId;
+  const key2 = sessions.currentKeyId(context.session);
+  harness.play(1);
+  assert.equal(harness.dings, 3);
+  assert.equal(harness.segment()(), null);
+  assert.equal(context.chartLearnAdvance.screen, "wrapup");
+  assert.equal(context.chartLearnAdvancePeeked, false);
+  assert.equal(context.session.lessonId, id2);
+  context.handleTransportEnded();
+  assert.equal(context.session.screen, "wrapup");
+  assert.equal(context.session.sequenceMarks[2], "passed");
+  assert.deepEqual(chartCredit(context.mastery, id2), { passed: [key2], learned: [] });
+  assert.equal(context.rapidPhase, "idle");
+  assert.equal(context.notesPeeked, false);
+  assert.deepEqual(harness.timeouts, []);
+  assert.equal(harness.started, 0);
+});
+
+test("Chart Practice keeps peeked credit on the final chord when Show notes was already open", async () => {
+  const { session, sequence } = chartPracticeSequence(1);
+  const harness = chartStepHarness(session);
+  const { context } = harness;
+  await harness.begin();
+  const id = sequence[0].lessonId;
+  const key = sessions.currentKeyId(context.session);
+  context.notesRevealed = true;
+  context.notesPeeked = true;
+  harness.play(1);
+  assert.equal(harness.dings, 0);
+  const repeat = harness.segment()();
+  assert.ok(repeat);
+  repeat.onStart();
+  assert.equal(context.session.lessonId, id);
+  assert.equal(context.notesRevealed, true);
+  harness.play(0);
+  assert.equal(harness.dings, 1);
+  context.notesPeeked = false;
+  context.notesRevealed = false;
+  assert.equal(harness.segment()(), null);
+  assert.equal(context.chartLearnAdvancePeeked, true);
+  context.handleTransportEnded();
+  assert.equal(context.session.screen, "wrapup");
+  assert.equal(context.session.sequenceMarks[0], "peeked");
+  assert.deepEqual(chartCredit(context.mastery, id), { passed: [], learned: [key] });
+  assert.equal(context.rapidPhase, "idle");
+  assert.deepEqual(harness.timeouts, []);
+});
+
+function pushFrames(harness, frames) {
+  for (const frame of frames) {
+    harness.context.monitor.observations.push(frame);
+    harness.context.monitor.onFrame(frame);
+  }
+}
+
+test("Chart Learn and Practice grade a slightly early downbeat and explain a missed bar", async () => {
+  const learn = chartStepHarness(sessions.createSession({
+    lessonId: "tones-chart-blue-bossa-0-learn",
+    tempo: 96,
+    swing: false,
+  }));
+  const live = [];
+  learn.context.debugOn = true;
+  learn.context.renderLive = (frame) => live.push(frame);
+  await learn.begin();
+  assert.equal(learn.context.monitor.recordObservations, true);
+  const lessonId = learn.context.session.lessonId;
+
+  learn.context.cue = { kind: "check", seq: 7, keyToken: "stale" };
+  learn.segment()().onStart();
+  assert.equal(learn.context.cue, null, "silence clears a stale pass");
+  assert.equal(learn.context.session.lessonId, lessonId);
+
+  const notes = expectedNotesFor(learn.context.session);
+  pushFrames(learn, synthTrack(notes, { octave: 1 }));
+  assert.equal(learn.dings, 0);
+  assert.equal(live.length, synthTrack(notes, { octave: 1 }).length);
+  const sameKey = sessions.currentKeyId(learn.context.session);
+  learn.segment()().onStart();
+  assert.equal(sessions.currentKeyId(learn.context.session), sameKey);
+  assert.equal(learn.context.session.lessonId, lessonId);
+  assert.equal(learn.context.cue?.kind, "retry");
+  assert.equal(learn.context.cue.failure.kind, "wrong-octave-high");
+  assert.equal(learn.context.cue.failure.index, 0);
+  assert.equal(learn.context.cue.failure.heardMidi, notes[0].midi + 12);
+
+  pushFrames(learn, synthTrack(notes.map((note, index) => (
+    index === 0 ? { ...note, midi: note.midi + 2 } : note
+  ))));
+  assert.equal(learn.dings, 0);
+  learn.segment()().onStart();
+  assert.equal(sessions.currentKeyId(learn.context.session), sameKey);
+  assert.equal(learn.context.cue?.kind, "retry");
+  assert.equal(learn.context.cue.failure.kind, "wrong-note");
+  assert.equal(learn.context.cue.failure.index, 0);
+  assert.deepEqual(learn.context.cue.expectedLabels, notes.map((note) => note.shownName));
+  const kept = learn.context.cue;
+  learn.segment()().onStart();
+  assert.equal(learn.context.cue, kept, "silence does not replace a retry");
+  assert.equal(sessions.currentKeyId(learn.context.session), sameKey);
+
+  const early = [
+    ...synthTrack([notes[0]]).map((frame) => ({ ...frame, beat: frame.beat - 0.05 })),
+    ...synthTrack(notes.slice(1)),
+  ];
+  const beforeEarly = live.length;
+  pushFrames(learn, early);
+  assert.equal(learn.dings, 1);
+  assert.equal(learn.context.cue?.kind, "check");
+  assert.equal(live.length - beforeEarly, early.length);
+  assert.equal(learn.segment()(), null, "the only Learn key waits for the transport to finish");
+  assert.equal(sessions.currentKeyId(learn.context.session), sameKey);
+
+  const { session, sequence } = chartPracticeSequence(2);
+  const practice = chartStepHarness(session);
+  await practice.begin();
+  const upcoming = expectedNotesFor(afterPass(practice.context.session, { auto: true }).session);
+  const first = expectedNotesFor(practice.context.session);
+  pushFrames(practice, [
+    ...synthTrack([first[0]]).map((frame) => ({ ...frame, beat: frame.beat - 0.05 })),
+    ...synthTrack(first.slice(1)),
+  ]);
+  assert.equal(practice.dings, 1);
+  assert.equal(practice.context.cue?.kind, "check");
+  pushFrames(practice, [{ beat: 3.95, hz: hzFromMidi(upcoming[0].midi), amp: 0.2 }]);
+  assert.equal(practice.dings, 1);
+  practice.segment()().onStart();
+  assert.equal(practice.context.session.lessonId, sequence[1].lessonId);
+  assert.equal(practice.context.cue, null);
+  assert.equal(expectedNotesFor(practice.context.session)[0].midi, upcoming[0].midi);
+  const second = expectedNotesFor(practice.context.session);
+  pushFrames(practice, synthTrack(second.slice(1)));
+  assert.equal(practice.dings, 2, "the carried -0.05 attack is the only downbeat");
+  assert.equal(practice.context.cue?.kind, "check");
+});
+
+test("Chart Master does not flash the grade line and reads the debug level only when debug is on", async () => {
+  const master = chartStepHarness(sessions.createSession({
+    lessonId: "tones-chart-blue-bossa-timed-master",
+    tempo: 96,
+    swing: false,
+  }));
+  const hidden = [];
+  master.context.renderLive = (frame) => hidden.push(frame);
+  await master.begin();
+  assert.equal(master.segment(), null);
+  assert.equal(master.context.monitor.recordObservations, true);
+  const notes = master.play(1);
+  assert.equal(master.dings, new Set(notes.map((note) => note.bar)).size);
+  assert.equal(master.context.cue, null);
+  assert.equal(hidden.length, 0);
+  const shown = [];
+  master.context.debugOn = true;
+  master.context.renderLive = (frame) => shown.push(frame);
+  master.context.monitor.onFrame({ beat: 0.2, hz: 440, amp: 0.2 });
+  assert.equal(shown.length, 1);
+  assert.equal(master.context.cue, null);
+});
+
+test("Chart Practice stops on the next chord when Auto turns off", async () => {
+  const { session, sequence } = chartPracticeSequence(2);
+  const harness = chartStepHarness(session);
+  const { context } = harness;
+  await harness.begin();
+  const id0 = sequence[0].lessonId;
+  const key0 = sessions.currentKeyId(context.session);
+  harness.play(1);
+  assert.equal(harness.dings, 1);
+  context.prefs.auto = false;
+  assert.equal(harness.segment()(), null);
+  assert.equal(context.chartLearnAdvance.lessonId, sequence[1].lessonId);
+  assert.equal(context.chartLearnAdvance.screen, "session");
+  assert.equal(context.session.lessonId, id0);
+  assert.equal(chartCredit(context.mastery, id0).passed.includes(key0), false);
+  context.handleTransportEnded();
+  assert.equal(context.session.lessonId, sequence[1].lessonId);
+  assert.equal(context.session.screen, "session");
+  assert.equal(context.session.sequenceMarks[0], "passed");
+  assert.deepEqual(chartCredit(context.mastery, id0), { passed: [key0], learned: [] });
+  assert.equal(context.rapidPhase, "idle");
+  assert.equal(harness.started, 0);
+  assert.deepEqual(harness.timeouts, []);
+});
+
+test("turning Auto off after a miss stops Chart Learn and Practice on the current chord", async () => {
+  const cases = [
+    ["tones-chart-blue-bossa-0-learn", "Chart Learn"],
+    ["tones-chart-blue-bossa-0-master", "Chart Practice"],
+  ];
+  for (const [lessonId, label] of cases) {
+    for (const when of ["before", "after"]) {
+      const harness = chartStepHarness(sessions.createSession({
+        lessonId,
+        tempo: 96,
+        swing: false,
+      }));
+      let rendered = 0;
+      harness.context.renderPrimary = () => { rendered += 1; };
+      await harness.begin();
+      const lesson = harness.context.session.lessonId;
+      const key = sessions.currentKeyId(harness.context.session);
+      harness.context.notesRevealed = true;
+      harness.context.notesPeeked = true;
+      const notes = expectedNotesFor(harness.context.session);
+      pushFrames(harness, synthTrack(notes.map((note, index) => (
+        index === 0 ? { ...note, midi: note.midi + 2 } : note
+      ))));
+      assert.equal(harness.dings, 0, `${label} ${when}`);
+      if (when === "before") {
+        harness.context.prefs.auto = false;
+        assert.equal(harness.segment()(), null, `${label} does not queue another loop`);
+        assert.equal(typeof harness.context.chartLearnStop, "function", label);
+        harness.context.handleTransportEnded();
+      } else {
+        const queued = harness.segment()();
+        assert.equal(typeof queued?.onStart, "function", `${label} queued a repeat while Auto was on`);
+        harness.context.prefs.auto = false;
+        queued.onStart();
+      }
+      assert.equal(harness.context.session.lessonId, lesson, `${label} ${when}`);
+      assert.equal(sessions.currentKeyId(harness.context.session), key, `${label} ${when}`);
+      assert.equal(harness.context.session.screen, "session", `${label} ${when}`);
+      assert.equal(harness.context.notesRevealed, true, `${label} ${when}`);
+      assert.equal(harness.context.notesPeeked, true, `${label} ${when}`);
+      assert.equal(harness.context.cue?.kind, "retry", `${label} ${when}`);
+      assert.equal(harness.context.cue.failure.kind, "wrong-note", `${label} ${when}`);
+      assert.equal(harness.context.timedRunActive, false, `${label} ${when}`);
+      assert.equal(harness.context.rapidPhase, "idle", `${label} ${when}`);
+      assert.equal(harness.context.chartLearnStop, null, `${label} ${when}`);
+      assert.equal(harness.context.transport.playing, false, `${label} ${when}`);
+      assert.ok(rendered >= 1, `${label} ${when}`);
+      const dings = harness.dings;
+      pushFrames(harness, synthTrack(notes));
+      assert.equal(harness.dings, dings, `${label} ${when} does not keep looping`);
+    }
+  }
+});
+
+test("Chart Practice finishRapid skips the celebration and starts the timed runner when Auto is on", async () => {
+  const hidden = chartPracticeSequence(2);
+  const revealed = chartPracticeSequence(2);
+
+  function finishHarness(run, { auto, notesPeeked }) {
+    let dings = 0;
+    let timed = 0;
+    const timeouts = [];
+    const context = appContext([
+      "clearMasteryPreview",
+      "sessionKeyToken",
+      "recordPassIfNeeded",
+      "recordRapidPass",
+      "halt",
+      "applySession",
+      "start",
+      "beginListening",
+      "finishRapid",
+    ], {
+      session: run.session,
+      prefs: { ...sessions.defaultPrefs(), auto },
+      startGen: 1,
+      finishing: false,
+      rapidPhase: "listening",
+      hearDemo: false,
+      samplesLoading: false,
+      recordBacking: true,
+      attemptTimer: null,
+      feedbackTimer: null,
+      cue: null,
+      cueSeq: 0,
+      lastRenderedCueSeq: 0,
+      lastSessionSlot: "",
+      sessionShot: null,
+      lastDebug: null,
+      takeLog: null,
+      debugOn: false,
+      attempt: null,
+      audioError: "",
+      notesRevealed: notesPeeked,
+      notesPeeked,
+      mastery: medals.emptyMastery(),
+      masteryPreview: null,
+      wrapupBanner: null,
+      timedRunActive: false,
+      chartLearnAdvance: null,
+      chartLearnAdvancePeeked: false,
+      playback: { playing: false, paused: false, ended: false },
+      shownKeyForSession: () => null,
+      renderDebug: noop,
+      renderHearIt: noop,
+      renderStorageNotice: noop,
+      resetPitchTake: noop,
+      persist: noop,
+      render: noop,
+      closeTakeRecorder: noop,
+      clearRapidTimers: noop,
+      saveMastery: noop,
+      isLastRapidKey,
+      afterPass,
+      beginTimedChart() { timed += 1; },
+      transport: {
+        stop() {},
+        playSuccessDing() { dings += 1; },
+        ensure() { throw new Error("the chord follower should not restart"); },
+      },
+      monitor: {
+        isLive: () => true,
+        stop() {},
+        holdSignal: true,
+        recordObservations: true,
+        onFrame() {},
+      },
+      window: {
+        clearInterval: noop,
+        clearTimeout: noop,
+        setTimeout(_fn, ms) { timeouts.push(ms); return 1; },
+        scrollTo: noop,
+      },
+      els: {
+        storageNotice: { textContent: "", hidden: true },
+        celebrate: { hidden: true },
+        primary: { disabled: false },
+        wrapup: { scrollTop: 0 },
+      },
+    });
+    return {
+      context,
+      timeouts,
+      dings: () => dings,
+      timed: () => timed,
+    };
+  }
+
+  const off = finishHarness(revealed, { auto: false, notesPeeked: true });
+  const offId = revealed.sequence[0].lessonId;
+  const offKey = sessions.currentKeyId(off.context.session);
+  off.context.finishRapid(off.context.startGen, { passed: true, expected: [], heard: [] });
+  assert.equal(off.context.rapidPhase, "idle");
+  assert.equal(off.dings(), 1);
+  assert.equal(off.timed(), 0);
+  assert.deepEqual(off.timeouts, []);
+  assert.equal(off.context.session.lessonId, revealed.sequence[1].lessonId);
+  assert.equal(off.context.session.sequenceMarks[0], "peeked");
+  assert.deepEqual(chartCredit(off.context.mastery, offId), { passed: [], learned: [offKey] });
+  assert.equal(off.context.notesPeeked, false);
+  assert.equal(off.context.notesRevealed, false);
+
+  const on = finishHarness(hidden, { auto: true, notesPeeked: false });
+  const onId = hidden.sequence[0].lessonId;
+  const onKey = sessions.currentKeyId(on.context.session);
+  on.context.finishRapid(on.context.startGen, { passed: true, expected: [], heard: [] });
+  assert.notEqual(on.context.rapidPhase, "celebrate");
+  assert.equal(on.dings(), 1);
+  assert.equal(on.timed(), 1);
+  assert.deepEqual(on.timeouts, []);
+  assert.equal(on.context.session.lessonId, hidden.sequence[1].lessonId);
+  assert.equal(on.context.session.sequenceMarks[0], "passed");
+  assert.deepEqual(chartCredit(on.context.mastery, onId), { passed: [onKey], learned: [] });
 });
 
 test("consecutive attempts reuse live capture instead of stopping the mic", async () => {
@@ -2627,6 +3275,11 @@ test("halt drops the Apply spotter and its timer", () => {
     recordBacking: true,
     timedRunActive: false,
     chartLearnAdvance: null,
+    chartLearnStop: () => { throw new Error("halt should clear the stop"); },
+    notesRevealed: true,
+    notesPeeked: true,
+    cue: { kind: "retry", seq: 4 },
+    session: { lessonId: "keep-me", screen: "session" },
     finishing: false,
     samplesLoading: false,
     rapidPhase: "listening",
@@ -2657,6 +3310,11 @@ test("halt drops the Apply spotter and its timer", () => {
     },
   });
   context.halt();
+  assert.equal(context.session.lessonId, "keep-me");
+  assert.equal(context.notesRevealed, true);
+  assert.equal(context.notesPeeked, true);
+  assert.equal(context.cue.kind, "retry");
+  assert.equal(context.chartLearnStop, null);
   assert.equal(context.applySpotter, null);
   assert.equal(context.attempt, null);
   assert.equal(context.attemptTimer, null);

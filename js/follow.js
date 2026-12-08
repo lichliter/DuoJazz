@@ -1038,6 +1038,14 @@ export function formatFailureFeedback(
       tone = "warn";
       verdictText = "Repeat the note · new attack";
       break;
+    case "early":
+      tone = "warn";
+      verdictText = "Early";
+      break;
+    case "late":
+      tone = "warn";
+      verdictText = "Late";
+      break;
     case "silence":
       tone = "warn";
       verdictText = "Not heard";

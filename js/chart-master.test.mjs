@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHART_LIBRARY, CHART_MODULES } from './registry.js';
 import { advanceKey, createSession, recordBackingConfig, sessionPresentation, sessionScreenTitle, completeCard, wrapupCopy, wrapupNextModule } from './session.js';
-import { chartPassFeedback, expectedNotesFor, gradePerformance, gradeSession, hzFromMidi, synthTrack } from './grade.js';
+import { chartBarFailure, chartPassFeedback, expectedNotesFor, gradePerformance, gradeSession, hzFromMidi, synthTrack } from './grade.js';
 import { getKey, beatsToSeconds } from './music.js';
 import { chordToneIntervals } from './chord-tones.js';
 import { emptyMastery, recordQuizPass } from './medals.js';
@@ -139,6 +139,12 @@ test('chart dings once for each fully correct bar and resumes feedback after a m
   const learnCheck = chartPassFeedback(firstBar, session.tempo, { writtenOctave: true });
   assert.equal(learnCheck(lastBeat, synthTrack(firstBar, { octave: 1 })), false);
   assert.equal(learnCheck(lastBeat, synthTrack(firstBar)), true);
+
+  let strict = true;
+  const dynamic = chartPassFeedback(firstBar, session.tempo, { writtenOctave: () => strict });
+  assert.equal(dynamic(lastBeat, synthTrack(firstBar, { octave: 1 })), false);
+  strict = false;
+  assert.equal(dynamic(lastBeat, synthTrack(firstBar, { octave: 1 })), true);
 });
 
 test('chart tier follows the selected key and sequence advancement preserves its starting tier', () => {
@@ -156,4 +162,253 @@ test('chart tier follows the selected key and sequence advancement preserves its
     session = advanceKey(session);
     assert.equal(session.startVinylTier, 'bronze');
   }
+});
+
+function attackAt(note, beat) {
+  return [0, 0.08, 0.16].map(offset => ({ beat: beat + offset, hz: hzFromMidi(note.midi), amp: 0.2 }));
+}
+
+function withEarlyDownbeats(notes, lead) {
+  const frames = [];
+  for (let i = 0; i < notes.length; i += 1) {
+    const note = notes[i];
+    const downbeat = i === 0 || notes[i - 1].bar !== note.bar;
+    const next = notes[i + 1];
+    const nextDownbeat = Boolean(next && next.bar !== note.bar);
+    const start = note.startBeat + (downbeat ? lead : 0);
+    const nextStart = next ? next.startBeat + (nextDownbeat ? lead : 0) : note.startBeat + note.beats;
+    for (let beat = start; beat < nextStart - 0.13; beat += 0.032) {
+      frames.push({ beat, hz: hzFromMidi(note.midi), amp: 0.12 });
+    }
+  }
+  return frames;
+}
+
+test('Beat 1 attacks inside the timing window pass and a count-in hold still fails', () => {
+  const session = createSession({ lessonId: 'tones-chart-honeysuckle-rose-timed-master', tempo: 96, swing: false });
+  const notes = expectedNotesFor(session);
+  for (const lead of [-0.042, -0.2]) {
+    const frames = withEarlyDownbeats(notes, lead);
+    const seen = [];
+    const ding = chartPassFeedback(notes, session.tempo);
+    let dings = 0;
+    for (const frame of frames) {
+      seen.push(frame);
+      if (ding(frame.beat, seen)) dings += 1;
+    }
+    assert.equal(gradeSession(session, seen).passedCount, notes.length, `lead ${lead}`);
+    assert.equal(dings, notes.at(-1).bar, `lead ${lead}`);
+  }
+
+  const repeated = [0, 1].map((startBeat, index) => ({ startBeat, midi: 60, beats: 1, bar: 1, number: index + 1, index }));
+  const hold = (from, to) => {
+    const frames = [];
+    for (let beat = from; beat < to; beat += 1 / 32) frames.push({ beat, hz: hzFromMidi(60), amp: 0.1 });
+    return frames;
+  };
+  const grade = observations => gradePerformance({ expected: repeated, observations, tempo: 96, strictTiming: true }).passedCount;
+  assert.equal(grade([...hold(-1, 0), ...hold(0, 1.8)]), 0);
+  assert.equal(grade([...hold(-0.042, 0.8), ...hold(1, 1.8)]), 2);
+  assert.equal(grade([...hold(-0.2, 0.8), ...hold(1, 1.8)]), 2);
+});
+
+test('chartBarFailure reports the first missed chord tone and ignores silence', () => {
+  const session = createSession({ lessonId: 'tones-chart-blue-bossa-0-learn', tempo: 96, swing: false });
+  const notes = expectedNotesFor(session);
+  const tempo = session.tempo;
+  assert.equal(chartBarFailure(notes, [], tempo), null);
+  assert.equal(chartBarFailure(notes, attackAt(notes[0], -1), tempo), null);
+  for (const lead of [-0.042, -0.2]) {
+    const earlyDownbeat = synthTrack(notes.map((note, index) => (
+      index === 0 ? { ...note, startBeat: note.startBeat + lead } : note
+    )));
+    assert.equal(chartBarFailure(notes, earlyDownbeat, tempo), null, `lead ${lead}`);
+    assert.equal(gradePerformance({ expected: notes, observations: earlyDownbeat, tempo, strictTiming: true }).passedCount, notes.length);
+  }
+
+  const wrong = chartBarFailure(notes, synthTrack(notes.map((note, index) => (
+    index === 0 ? { ...note, midi: note.midi + 2 } : note
+  ))), tempo);
+  assert.equal(wrong.kind, 'wrong-note');
+  assert.equal(wrong.index, 0);
+  assert.equal(wrong.heardMidi, notes[0].midi + 2);
+  assert.equal(wrong.expectedMidi, notes[0].midi);
+
+  const flat = chartBarFailure(notes, synthTrack(notes, { cents: -60 }), tempo);
+  assert.equal(flat.kind, 'slightly-flat');
+  assert.equal(flat.index, 0);
+  assert.ok(flat.cents <= -50 && flat.cents > -80);
+
+  const veryFlat = chartBarFailure(notes, synthTrack(notes, { cents: -90 }), tempo);
+  assert.equal(veryFlat.kind, 'very-flat');
+  assert.ok(veryFlat.cents <= -80 && veryFlat.cents > -100);
+
+  const high = chartBarFailure(notes, synthTrack(notes, { octave: 1 }), tempo, { writtenOctave: true });
+  assert.equal(high.kind, 'wrong-octave-high');
+  assert.equal(high.index, 0);
+  assert.equal(high.heardMidi, notes[0].midi + 12);
+  const low = chartBarFailure(notes, synthTrack(notes, { octave: -1 }), tempo, { writtenOctave: true });
+  assert.equal(low.kind, 'wrong-octave-low');
+  assert.equal(low.heardMidi, notes[0].midi - 12);
+  assert.equal(chartBarFailure(notes, synthTrack(notes, { octave: 1 }), tempo), null);
+  assert.equal(chartBarFailure(notes, synthTrack(notes, { octave: 1 }), tempo, { writtenOctave: false }), null);
+
+  const early = chartBarFailure(notes, attackAt(notes[0], -0.5), tempo);
+  assert.equal(early.kind, 'early');
+  assert.equal(early.index, 0);
+  assert.equal(early.heardMidi, notes[0].midi);
+
+  const late = chartBarFailure(notes, attackAt(notes[0], 0.5), tempo);
+  assert.equal(late.kind, 'late');
+  assert.equal(late.index, 0);
+  assert.equal(late.heardMidi, notes[0].midi);
+
+  const missing = chartBarFailure(notes, synthTrack(notes.slice(0, -1)), tempo);
+  assert.equal(missing.kind, 'silence');
+  assert.equal(missing.index, notes.length - 1);
+  assert.equal(missing.heardMidi, null);
+  assert.equal(missing.cents, null);
+});
+
+test('a held tail from the previous bar is not an attack on the new bar', () => {
+  const session = createSession({ lessonId: 'tones-chart-blue-bossa-0-learn', tempo: 96, swing: false });
+  const notes = expectedNotesFor(session);
+  const tempo = session.tempo;
+  const tail = [];
+  for (let beat = -1; beat <= -0.09; beat += 1 / 32) {
+    tail.push({ beat, hz: hzFromMidi(65), amp: 0.2 });
+  }
+  assert.equal(chartBarFailure(notes, tail, tempo), null);
+
+  const anticipated = [
+    { beat: -0.05, hz: hzFromMidi(notes[0].midi + 2), amp: 0.2 },
+    ...synthTrack(notes.slice(1)),
+  ];
+  const failure = chartBarFailure(notes, anticipated, tempo);
+  assert.equal(failure.kind, 'wrong-note');
+  assert.equal(failure.index, 0);
+  assert.equal(failure.heardMidi, notes[0].midi + 2);
+});
+
+test('adjacent semitones are wrong notes and shifted octaves keep intonation', () => {
+  const session = createSession({ lessonId: 'tones-chart-blue-bossa-0-learn', tempo: 96, swing: false });
+  const notes = expectedNotesFor(session);
+  const tempo = session.tempo;
+  assert.equal(notes[0].midi, 55);
+  const hear = (midi) => [
+    ...synthTrack([{ ...notes[0], midi }]),
+    ...synthTrack(notes.slice(1)),
+  ];
+  for (const writtenOctave of [false, true]) {
+    for (const octave of [-1, 0, 1]) {
+      for (const step of [-1, 1]) {
+        const failure = chartBarFailure(notes, hear(notes[0].midi + step + octave * 12), tempo, { writtenOctave });
+        assert.equal(failure.kind, 'wrong-note', `octave ${octave} step ${step} written ${writtenOctave}`);
+        assert.equal(failure.heardMidi, notes[0].midi + step + octave * 12);
+      }
+    }
+  }
+
+  const at = (cents, octave) => chartBarFailure(
+    notes,
+    [...synthTrack([notes[0]], { cents, octave }), ...synthTrack(notes.slice(1))],
+    tempo,
+    { writtenOctave: false },
+  );
+  for (const octave of [-1, 0, 1]) {
+    const flat = at(-60, octave);
+    assert.equal(flat.kind, 'slightly-flat', `octave ${octave}`);
+    assert.ok(Math.abs(flat.cents - (-60)) < 1, flat.cents);
+    const sharp = at(60, octave);
+    assert.equal(sharp.kind, 'slightly-sharp', `octave ${octave}`);
+    assert.ok(Math.abs(sharp.cents - 60) < 1, sharp.cents);
+    const veryFlat = at(-85, octave);
+    assert.equal(veryFlat.kind, 'very-flat', `octave ${octave}`);
+    assert.ok(Math.abs(veryFlat.cents - (-85)) < 1, veryFlat.cents);
+    const verySharp = at(85, octave);
+    assert.equal(verySharp.kind, 'very-sharp', `octave ${octave}`);
+    assert.ok(Math.abs(verySharp.cents - 85) < 1, verySharp.cents);
+  }
+});
+
+test('an omitted note does not inherit an attack inside a neighbor pass window', () => {
+  const session = createSession({ lessonId: 'tones-chart-recordame-timed-master', tempo: 96, swing: true });
+  const notes = expectedNotesFor(session);
+  const omitted = notes.find((note) => note.bar === 8 && note.number === 30);
+  const previous = notes[omitted.index - 1];
+  assert.ok(Math.abs(previous.startBeat - 28) < 1e-9);
+  assert.ok(Math.abs(omitted.startBeat - 28.652) < 0.01);
+  const frames = synthTrack(notes.filter((note) => note.index !== omitted.index));
+  frames.push({ beat: 28.18, hz: hzFromMidi(omitted.midi) * 2 ** (-60 / 1200), amp: 0.2 });
+  frames.sort((a, b) => a.beat - b.beat);
+  const result = gradeSession(session, frames);
+  assert.equal(result.notes[omitted.index].heard, false);
+  assert.equal(result.notes[omitted.index].kind, 'silence');
+  assert.equal(result.notes[previous.index].passed, true);
+  assert.match(result.correction, /Bar 8 · 30th note didn't speak/);
+  const explained = chartBarFailure(notes, frames, session.tempo);
+  assert.equal(explained.kind, 'silence');
+  assert.equal(explained.index, omitted.index);
+
+  const tempo = 96;
+  const chord = [0, 1, 2].map((startBeat, index) => ({
+    index, number: index + 1, startBeat, beats: 1, bar: 1, midi: 60,
+  }));
+  const stolen = [
+    ...attackAt(chord[0], 0),
+    { beat: 0.3, hz: hzFromMidi(61), amp: 0.2 },
+    ...attackAt(chord[2], 2),
+  ];
+  const silent = chartBarFailure(chord, stolen, tempo);
+  assert.equal(silent.kind, 'silence');
+  assert.equal(silent.index, 1);
+
+  const early = chartBarFailure(chord, [
+    ...attackAt(chord[0], 0),
+    ...attackAt(chord[1], 0.55),
+    ...attackAt(chord[2], 2),
+  ], tempo);
+  assert.equal(early.kind, 'early');
+  assert.equal(early.index, 1);
+
+  const late = chartBarFailure(chord, [
+    ...attackAt(chord[0], 0),
+    ...attackAt(chord[1], 1.5),
+    ...attackAt(chord[2], 2),
+  ], tempo);
+  assert.equal(late.kind, 'late');
+  assert.equal(late.index, 1);
+});
+
+test('chartBarFailure excludes adjacent-bar pass windows on silent retries and barline omissions', () => {
+  const slow = createSession({ lessonId: 'tones-chart-blue-bossa-0-learn', tempo: 72, swing: false });
+  const slowNotes = expectedNotesFor(slow);
+  // At 72 BPM a quarter note's strict pass window is ±0.45 beats; a passing beat-4
+  // attack at 3.39 becomes -0.61 on the retry and must stay silent when nothing else plays.
+  const prevBeatFour = [];
+  for (let beat = -0.61; beat <= -0.15; beat += 1 / 32) {
+    prevBeatFour.push({ beat, hz: hzFromMidi(slowNotes[3].midi), amp: 0.2 });
+  }
+  assert.equal(chartBarFailure(slowNotes, prevBeatFour, slow.tempo), null);
+
+  const learn = createSession({ lessonId: 'tones-chart-blue-bossa-0-learn', tempo: 96, swing: false });
+  const notes = expectedNotesFor(learn);
+  // Omitting beat 1 with a carried attack at -1 from the previous chord reports silence, not wrong-note.
+  const omittedRoot = chartBarFailure(notes, [
+    { beat: -1, hz: hzFromMidi(notes[3].midi), amp: 0.2 },
+    ...synthTrack(notes.slice(1)),
+  ], learn.tempo);
+  assert.equal(omittedRoot.kind, 'silence');
+  assert.equal(omittedRoot.index, 0);
+
+  // Omitting beat 4 while anticipating the next bar's root at 3.95 reports silence, not wrong-note.
+  const omittedFourth = chartBarFailure(notes, [
+    ...synthTrack(notes.slice(0, 3)),
+    { beat: 3.95, hz: hzFromMidi(notes[0].midi), amp: 0.2 },
+  ], learn.tempo);
+  assert.equal(omittedFourth.kind, 'silence');
+  assert.equal(omittedFourth.index, 3);
+
+  // Silent bar with only an anticipated next-bar root at 3.95 stays silent.
+  assert.equal(chartBarFailure(notes, [{ beat: 3.95, hz: hzFromMidi(notes[0].midi), amp: 0.2 }], learn.tempo), null);
 });

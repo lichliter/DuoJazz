@@ -882,6 +882,66 @@ test("formatFailureFeedback respects written transposition and hides target note
   assert.equal(timedOut.verdictText, "No sound heard");
 });
 
+test("formatFailureFeedback names early and late attacks", () => {
+  const shown = displayKey(getKey("C"), "concert", "major");
+  const early = formatFailureFeedback({
+    index: 0,
+    kind: "early",
+    expectedMidi: 60,
+    heardMidi: 60,
+    cents: -4,
+  }, {
+    displayMode: "concert",
+    shownKey: shown,
+    notesVisible: true,
+    expectedLabel: "C4",
+  });
+  assert.equal(early.tone, "warn");
+  assert.equal(early.verdictText, "Early");
+  assert.equal(early.noteText, "1st note · C4");
+
+  const earlyHidden = formatFailureFeedback({
+    index: 0,
+    kind: "early",
+    expectedMidi: 60,
+    heardMidi: 60,
+  }, {
+    displayMode: "concert",
+    shownKey: shown,
+    notesVisible: false,
+  });
+  assert.equal(earlyHidden.noteText, "1st note");
+  assert.equal(earlyHidden.verdictText, "Early");
+
+  const late = formatFailureFeedback({
+    index: 3,
+    kind: "late",
+    expectedMidi: 65,
+    heardMidi: 65,
+    cents: 8,
+  }, {
+    displayMode: "concert",
+    shownKey: shown,
+    notesVisible: true,
+    expectedLabel: "F4",
+  });
+  assert.equal(late.tone, "warn");
+  assert.equal(late.verdictText, "Late");
+  assert.equal(late.noteText, "4th note · F4");
+
+  const lateHidden = formatFailureFeedback({
+    index: 1,
+    kind: "late",
+    expectedMidi: 62,
+    heardMidi: 62,
+  }, {
+    notesVisible: false,
+    shownKey: shown,
+  });
+  assert.equal(lateHidden.noteText, "2nd note");
+  assert.equal(lateHidden.verdictText, "Late");
+});
+
 function driveSpotter(expected, frames, options) {
   let state = createApplySpotter(expected, frames[0]?.t ?? 0, options);
   const hits = [];

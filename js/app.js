@@ -130,7 +130,7 @@ import { setupLibraryPicker } from "./library-ui.js";
 import { setupLibraryPreview } from "./library-preview.js";
 import { transposeToneKey } from "./chord-tones.js";
 import { setupPracticeUI } from "./practice-ui.js";
-import { GRADED_CARDS, chartPassFeedback, expectedNotesFor, finishCard, gradeSession, hasPitchTake } from "./grade.js";
+import { GRADED_CARDS, chartBarFailure, chartPassFeedback, expectedNotesFor, finishCard, gradeSession, hasPitchTake } from "./grade.js";
 import { createApplySpotter, createFollower, debugTextForKey, describeAttempt, formatFailureFeedback, formatLiveLine, octaveModeForLesson, stepApplySpotter, stepFollower, tickApplySpotter, tickFollower } from "./follow.js";
 import {
   CELEBRATE_MS,
@@ -286,6 +286,8 @@ function nextLessonAfterSession(target) {
 
 let timedRunActive = false;
 let chartLearnAdvance = null;
+let chartLearnAdvancePeeked = false;
+let chartLearnStop = null;
 function isTimedChart() {
   return Boolean(session && lessonById(session.lessonId).chartTimed);
 }
@@ -294,6 +296,16 @@ function isChartLearn() {
   if (!session) return false;
   const lesson = lessonById(session.lessonId);
   return Boolean(lesson.chartId && lesson.kind === "learn");
+}
+
+function isChartPractice() {
+  if (!session) return false;
+  const lesson = lessonById(session.lessonId);
+  return Boolean(lesson.chartId && lesson.chartPractice);
+}
+
+function isChartStep() {
+  return isChartLearn() || isChartPractice();
 }
 
 function isApplySession(target = session) {
@@ -383,6 +395,8 @@ function halt({ keepMic = false } = {}) {
   recordBacking = false;
   timedRunActive = false;
   chartLearnAdvance = null;
+  chartLearnAdvancePeeked = false;
+  chartLearnStop = null;
   finishing = false;
   samplesLoading = false;
   clearRapidTimers();
@@ -773,8 +787,8 @@ function finishRapid(generation, result) {
   const auto = prefs.auto !== false;
   const token = startGen;
   if (passed) {
-    if (isChartLearn()) {
-      const next = afterPass(session, { auto });
+    if (isChartStep()) {
+      const next = afterPass(session, { auto, notesShown: notesPeeked });
       halt({ keepMic: next.autoStart });
       applySession(next.session, { autoStart: next.autoStart });
       transport.playSuccessDing();
@@ -881,11 +895,12 @@ async function beginTimedChart() {
   lastRenderedCueSeq = 0;
   resetPitchTake();
   const generation = startGen;
-  const learn = isChartLearn();
+  const stepped = isChartStep();
   timedRunActive = true;
   rapidPhase = "listening";
   sessionShot = null;
   monitor.holdSignal = true;
+  monitor.recordObservations = true;
   render();
   try {
     await transport.ensure();
@@ -897,22 +912,65 @@ async function beginTimedChart() {
     if (!monitor.isLive()) throw new Error('Microphone unavailable');
     // Keep the same microphone and audio clock across the whole run.
     let passed = false;
+    let passedPeeked = false;
+    let barExpected = [];
     function watchSegment(leadIn) {
       passed = false;
+      passedPeeked = false;
       monitor.reset(leadIn);
-      const check = chartPassFeedback(expectedNotesFor(session), session.tempo, { writtenOctave: learn });
+      const expected = expectedNotesFor(session);
+      barExpected = expected;
+      const check = chartPassFeedback(expected, session.tempo, {
+        writtenOctave: () => isChartLearn() || notesRevealed,
+      });
       monitor.onFrame = (frame) => {
+        if (debugOn) renderLive(frame);
         if (!transport.playing || !check(frame.beat, monitor.observations)) return;
         passed = true;
+        passedPeeked = notesPeeked;
         transport.playSuccessDing();
+        if (stepped) {
+          cueSeq += 1;
+          cue = { kind: "check", keyToken: sessionKeyToken(session), seq: cueSeq };
+          renderCue();
+        }
       };
+    }
+    function reportBarMiss() {
+      const failure = chartBarFailure(barExpected, monitor.observations, session.tempo, {
+        writtenOctave: isChartLearn() || notesRevealed,
+      });
+      if (failure) {
+        cueSeq += 1;
+        cue = {
+          kind: "retry",
+          keyToken: sessionKeyToken(session),
+          seq: cueSeq,
+          failure,
+          expectedLabels: barExpected.map((note) => note.shownName),
+        };
+        renderCue();
+      } else if (cue?.kind === "check") {
+        cue = null;
+        renderCue();
+      }
     }
     const config = { ...recordBackingConfig(session), looping: false };
     await transport.start(config, {
-      nextSegment: learn ? () => {
-        const next = passed ? afterPass(session, { auto: prefs.auto !== false }) : null;
+      nextSegment: stepped ? () => {
+        const peeked = passedPeeked;
+        const next = passed ? afterPass(session, { auto: prefs.auto !== false, notesShown: peeked }) : null;
         if (next && !next.autoStart) {
           chartLearnAdvance = next.session;
+          chartLearnAdvancePeeked = peeked;
+          return null;
+        }
+        if (!next && prefs.auto === false) {
+          chartLearnStop = () => {
+            reportBarMiss();
+            halt();
+            renderPrimary();
+          };
           return null;
         }
         const target = next?.session ?? session;
@@ -920,13 +978,25 @@ async function beginTimedChart() {
         return {
           config: { ...recordBackingConfig(target), looping: false },
           onStart() {
-            // Learn loops share the microphone. Keep the preceding chord on the
+            // Chart steps share the microphone. Keep the preceding chord on the
             // new beat clock so holding a note over the downbeat is one attack.
             const leadIn = monitor.observations.filter(frame => frame.beat >= 0)
               .map(frame => ({ ...frame, beat: frame.beat - previousLength }));
             if (next) {
+              notesPeeked = peeked;
               recordRapidPass();
               applySession(target);
+              if (cue?.kind === "check") {
+                cue = null;
+                renderCue();
+              }
+              if (prefs.auto === false) {
+                halt();
+                renderPrimary();
+                return;
+              }
+            } else {
+              reportBarMiss();
               if (prefs.auto === false) {
                 halt();
                 renderPrimary();
@@ -976,7 +1046,7 @@ function renderTimedPosition(snap = transport.snapshot()) {
 async function beginListening() {
   if (!session || session.screen !== "session" || session.demo) return;
   clearMasteryPreview();
-  if (isTimedChart() || (isChartLearn() && prefs.auto !== false)) return beginTimedChart();
+  if (isTimedChart() || (isChartStep() && prefs.auto !== false)) return beginTimedChart();
   if (isPracticeLesson(session.lessonId)) return beginPracticeLoop();
   if (isApplySession(session)) return beginApplyLoop();
   const generation = startGen + 1;
@@ -3211,9 +3281,16 @@ function handleTransportEnded() {
   }
   if (timedRunActive && chartLearnAdvance) {
     const next = chartLearnAdvance;
+    notesPeeked = chartLearnAdvancePeeked;
     recordRapidPass();
     halt();
     applySession(next);
+    return;
+  }
+  if (timedRunActive && chartLearnStop) {
+    const stop = chartLearnStop;
+    chartLearnStop = null;
+    stop();
     return;
   }
   if (recordBacking) {
