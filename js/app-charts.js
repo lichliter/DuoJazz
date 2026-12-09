@@ -469,7 +469,7 @@ export function createChartsView({
     manage.onclick = () => openLickPicker();
     favoritesHeader.append(heading, manage);
     integrate.append(favoritesHeader);
-    const favorites = MODULES.filter((module) => lickRotation.includes(module.id) && module.id !== "chord-tones");
+    const favorites = MODULES.filter((module) => lickRotation.includes(module.id) && !module.foundation);
     const matchingFavorites = favorites
       .map((module) => ({ module, matches: chartApplications(tune.id, module.id) }))
       .filter(({ matches }) => matches.length > 0);

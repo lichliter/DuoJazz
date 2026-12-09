@@ -10,7 +10,7 @@ test("all licks have application groups with real playable placements", () => {
   const prefs = defaultPrefs();
   const exhaustive = process.env.DUOJAZZ_EXHAUSTIVE === "1";
   const audioCheckedCharts = new Set();
-  for (const module of MODULES.slice(1)) {
+  for (const module of MODULES.filter((item) => !item.foundation)) {
     const groups = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === module.id);
     assert.ok(groups.length, module.id);
     for (const group of groups) {

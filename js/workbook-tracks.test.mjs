@@ -64,7 +64,7 @@ test("Recordame is 16 bars, concert A minor, with half-bar walking ii–Vs", () 
 });
 
 test("every workbook module has 1–3 tune lessons on the road", () => {
-  for (const module of MODULES.slice(6, 31)) {
+  for (const module of MODULES.slice(7, 32)) {
     const extras = module.lessons.filter((lesson) => lesson.kind === "integrate");
     assert.ok(extras.length >= 1 && extras.length <= 3, `${module.id} ${extras.length}`);
     assert.deepEqual(extras.map((lesson) => lesson.id), trackLessonsFor(module.id).map((lesson) => lesson.id));
@@ -224,12 +224,12 @@ test("wrap-up of a module’s last lesson offers the next module", () => {
   const last = MODULES.at(-1);
   const lastGraded = visibleModuleLessons(first).find((lesson) => lesson.kind === "master");
   const session = createSession({ lessonId: lastGraded.id, startKeyId: first.lessons[0].defaultKeyId });
-  assert.match(wrapupNextModule(session).label, /^Next: Module 3 · /);
+  assert.match(wrapupNextModule(session).label, /^Next: Module 4 · /);
   const done = Object.fromEntries(visibleModuleLessons(first).map((lesson) => [lesson.id, TWELVE_KEY_IDS]));
-  assert.match(homeNextModule(first, done).label, /^Next: Module 3 · /);
+  assert.match(homeNextModule(first, done).label, /^Next: Module 4 · /);
   assert.equal(homeNextModule(first, {}).id, wrapupNextModule(session).id);
-  assert.match(homeNextModule(last, {}).label, /^Back to Module 1 · /);
-  assert.equal(homeNextModule(last, {}).id, "chord-tones");
+  assert.match(homeNextModule(last, {}).label, /^Back to Module 1 · Scales/);
+  assert.equal(homeNextModule(last, {}).id, "scales");
   assert.ok(tuneById("recordame"));
   assert.ok(tuneById("nutville"));
   assert.equal(TUNES.at(-1).id, "blue-bossa");

@@ -46,6 +46,8 @@ await withAppUrl(async (appUrl) => {
     assert.equal(await a.page.locator('#my-charts-button').count(), 0);
     await a.page.locator('#settings-close').click();
     const end = a.page.locator('[data-testid="home-next-module"]');
+    assert.equal(await end.textContent(), 'Next: Chord Tones');
+    await end.click();
     assert.equal(await end.textContent(), 'Explore licks');
     await end.click();
     assert.equal(await a.page.locator('#quick-view #library-tabs').count(), 1);
@@ -90,7 +92,7 @@ await withAppUrl(async (appUrl) => {
     await a.page.locator('#library-search').fill('Autumn Leaves');
     await a.page.getByRole('button', { name: 'Add Autumn Leaves', exact: true }).click();
     await poll(() => cloud.rows.get('test-account-a:chart:autumn-leaves')?.value === true);
-    await a.page.getByRole('button', { name: 'Open Autumn Leaves', exact: true }).click();
+    await a.page.locator('.library-item-action[aria-label="Open Autumn Leaves"]').click();
     assert.equal(await a.page.locator('#chart-tree .sleeve-node').count(), 4);
     await a.page.screenshot({ animations: 'disabled', path: 'artifacts/library-chart-tree.png', fullPage: true });
     results.push('PASS: shared picker enrolls licks and charts; profile no longer contains My Charts');
@@ -235,13 +237,16 @@ await withAppUrl(async (appUrl) => {
     assert.equal(await mobile.page.locator('#quick-view button[aria-label^="Back to"]:visible').count(), 0);
     await mobile.page.getByRole('button', { name: 'Close library' }).click();
     await mobile.page.locator('#lesson-list .module-banner').click();
-    assert.equal(await mobile.page.locator('#quick-view-list .library-picker-row').count(), 4);
+    const rotation = await mobile.page.locator('#quick-view-list .module-sheet-row').evaluateAll(
+      buttons => buttons.map(button => button.dataset.testid),
+    );
+    assert.deepEqual(rotation, ['scales', 'chord-tones', 'cmar', 'gts', 'fe'].map(id => `quick-view-module-${id}`));
     await mobile.page.screenshot({ animations: 'disabled', path: 'artifacts/rotation-phone-list.png' });
     await mobile.page.locator('[data-library-tab=charts]').click();
     await mobile.page.locator('#library-browse').click();
     await mobile.page.locator('#library-search').fill('Autumn Leaves');
     await mobile.page.getByRole('button', { name: 'Add Autumn Leaves', exact: true }).click();
-    await mobile.page.getByRole('button', { name: 'Open Autumn Leaves', exact: true }).click();
+    await mobile.page.locator('.library-item-action[aria-label="Open Autumn Leaves"]').click();
     assert.equal(await mobile.page.getByTestId('lesson-chart-favorite-gts').count(), 0);
     await mobile.page.evaluate(() => window.scrollTo(0, 0));
     await mobile.page.screenshot({ animations: 'disabled', path: 'artifacts/library-mobile-chart.png', fullPage: true });
@@ -269,8 +274,10 @@ await withAppUrl(async (appUrl) => {
     results.push('PASS: partial touch swipe reveals Remove, right swipe closes it, and full left swipe removes the lick');
     await mobile.page.setViewportSize({ width: 390, height: 360 });
     const firstSwipeableRow = mobile.page.getByTestId('quick-view-module-cmar').locator('..');
-    await swipeTouch(cdp, firstSwipeableRow, 0, -100);
-    await mobile.page.waitForFunction(() => document.getElementById('quick-view-list').scrollTop > 0);
+    await firstSwipeableRow.scrollIntoViewIfNeeded();
+    const scrollBeforeSwipe = await mobile.page.locator('#quick-view-list').evaluate(list => list.scrollTop);
+    await swipeTouch(cdp, firstSwipeableRow, 0, scrollBeforeSwipe > 0 ? 100 : -100);
+    await mobile.page.waitForFunction(before => document.getElementById('quick-view-list').scrollTop !== before, scrollBeforeSwipe);
     assert.equal(await firstSwipeableRow.getAttribute('data-revealed'), null);
     results.push('PASS: a vertical touch swipe still scrolls the rotation list');
     assert.deepEqual(mobile.errors, []);

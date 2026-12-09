@@ -1,4 +1,3 @@
-import { CHORD_QUALITIES } from "./chord-tones.js";
 import { fillMusicLabel } from "./engrave.js";
 import { sleeveTrailPath } from "./path-trail.js";
 import { MODULES, PRACTICE_CATALOG, lessonById, lickById, moduleById } from "./registry.js";
@@ -206,10 +205,14 @@ export function createHomeView({
         blocks.map((lick) => ({ lick, detail: lick.blockBeats }))));
     }
     const applications = PRACTICE_CATALOG.groups.filter((group) => group.moduleId === module.id);
-    const showApply = module.id !== "chord-tones" && applications.length > 0;
+    const showApply = !module.foundation && applications.length > 0;
     const practiceNodes = nodes.filter((node) => !node.practice);
-    const groups = module.id === "chord-tones"
-      ? CHORD_QUALITIES.map((quality) => ({ id: quality.id, title: quality.title, nodes: nodes.filter((node) => lessonById(node.id).chordQuality === quality.id) }))
+    const groups = module.pathSections
+      ? module.pathSections.map((section) => ({
+        id: section.id,
+        title: section.title,
+        nodes: nodes.filter((node) => lessonById(node.id)[section.lessonField] === section.id),
+      }))
       : showApply
         ? [
           { id: "practice", title: "Practice", nodes: practiceNodes },

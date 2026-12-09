@@ -116,7 +116,7 @@ await withAppUrl(async (appUrl) => {
       const device = await open(browser, appUrl, { stubPwa: false, viewport, video: true });
       const lesson = device.page;
       await lesson.getByRole('button', { name: 'View as guest' }).click();
-      await lesson.getByTestId('lesson-tones-major7-learn').click();
+      await lesson.getByTestId('lesson-scales-major-learn').click();
       await lesson.locator('#offline-status').waitFor();
       await lesson.locator('#notation svg .note').first().waitFor();
       const banner = await lesson.locator('#offline-status').boundingBox();

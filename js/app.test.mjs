@@ -1351,7 +1351,15 @@ test("practice screen tempo controls save per-lick overrides without altering th
   assert.equal(context.els.sessionTempoReset.disabled, true);
 });
 
-test("addLickToRotation enrolls previewed licks for guests and signed-in accounts while ignoring chord-tones and unknown ids", () => {
+test("saved lick order keeps Scales pinned ahead of Chord Tones", () => {
+  const context = appContext(["rotationLickIds"], {
+    lickRotation: ["emr", "cmar"],
+    MODULES: sessions.MODULES,
+  });
+  assert.deepEqual(context.rotationLickIds(), ["scales", "chord-tones", "cmar", "emr"]);
+});
+
+test("addLickToRotation enrolls previewed licks for guests and signed-in accounts while ignoring foundation modules and unknown ids", () => {
   const guestWrites = [];
   let guestRenders = 0;
   const guest = appContext(["rememberModule", "addLickToRotation", "renderStorageNotice"], {
@@ -1363,6 +1371,7 @@ test("addLickToRotation enrolls previewed licks for guests and signed-in account
     render() { guestRenders += 1; },
   });
 
+  guest.addLickToRotation("scales");
   guest.addLickToRotation("chord-tones");
   guest.addLickToRotation("not-a-lick");
   assert.deepEqual([...guest.lickRotation], []);
@@ -1384,7 +1393,7 @@ test("addLickToRotation enrolls previewed licks for guests and signed-in account
 
   const cloudCalls = [];
   let accountRenders = 0;
-  const targetId = sessions.MODULES.find(module => module.id !== "chord-tones").id;
+  const targetId = sessions.MODULES.find((module) => !module.foundation).id;
   const account = appContext(["rememberModule", "addLickToRotation", "renderStorageNotice"], {
     MY_LICKS_KEY: "duojazz.myLicks.v1",
     lickRotation: [],

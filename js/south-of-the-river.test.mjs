@@ -77,7 +77,7 @@ test('South of the River doubles the isolated rhythm while preserving the pitche
   assert.equal(contract.endRestBeats, 3);
   assert.equal(contract.pickupBeats, 0);
   const composite = MODULES.find(module => module.id === 'south-of-the-river');
-  assert.equal(composite.number, 34);
+  assert.equal(composite.number, 35);
   assert.deepEqual(composite.lessons.map(l => l.kind), ['learn', 'master']);
   assert.deepEqual(composite.buildingBlockIds, blocks.map(block => block.id));
   assert.equal(contract.halfTimePractice.durationMultiplier, 2);

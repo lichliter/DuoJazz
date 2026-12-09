@@ -26,6 +26,7 @@ import {
 } from "./workbook-tracks.js";
 import { buildPracticeCatalog, matchChartPracticeChoices } from "./practice-catalog.js";
 import { buildChordToneExercises, buildChartChordToneModule } from "./chord-tones.js";
+import { buildScaleExercises } from "./scales.js";
 import { CUSTOM_LICKS } from "./licks/custom-licks.js";
 import { extendedApplicationDefinitions } from "./extended-applications.js";
 
@@ -1359,12 +1360,13 @@ MODULES.push(...buildWorkbookModules(CORE_SLEEVE_START));
 for (const entry of CUSTOM_LICKS) {
   MODULES.push({ ...entry.module, number: MODULES.length + 1 });
 }
+const scaleFoundations = buildScaleExercises();
 const toneFoundations = buildChordToneExercises();
-for (const module of MODULES) module.number += 1;
-MODULES.unshift(toneFoundations.module);
-for (const lick of toneFoundations.licks) toneLickIndex.set(lick.id, lick);
-Object.assign(FORMS, toneFoundations.forms);
-ALL_APPLICATIONS.push(...toneFoundations.applications);
+for (const module of MODULES) module.number += 2;
+MODULES.unshift(scaleFoundations.module, toneFoundations.module);
+for (const lick of [...scaleFoundations.licks, ...toneFoundations.licks]) toneLickIndex.set(lick.id, lick);
+Object.assign(FORMS, scaleFoundations.forms, toneFoundations.forms);
+ALL_APPLICATIONS.push(...scaleFoundations.applications, ...toneFoundations.applications);
 
 for (const module of MODULES) {
   if (module.lessons.some((lesson) => lesson.kind === "master")) continue;
@@ -1385,7 +1387,7 @@ for (const module of MODULES) {
 
 let sleeveIndex = 0;
 for (const module of MODULES) {
-  if (module.id === 'chord-tones') { module.lessons = withSleeves(module.lessons, 0); continue; }
+  if (module.foundation) { module.lessons = withSleeves(module.lessons, 0); continue; }
   module.lessons = withSleeves(module.lessons, sleeveIndex % 3);
   sleeveIndex += module.lessons.length;
 }

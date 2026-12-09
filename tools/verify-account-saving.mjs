@@ -56,7 +56,7 @@ await withAppUrl(async (appUrl) => {
     await fresh.page.waitForFunction(() => document.querySelector('#start-key').value === 'D');
     findings.push('PASS: D stays D after account sync and fresh-device restore');
     await fresh.page.locator('#settings-close').click();
-    const lesson = 'tones-major7-learn';
+    const lesson = 'scales-major-learn';
     const register = `test-account-a:lesson:${lesson}:melodyRegister`;
     await fresh.page.getByTestId(`lesson-${lesson}`).click();
     await fresh.page.getByRole('button', { name: 'Octave up (8va)' }).click();

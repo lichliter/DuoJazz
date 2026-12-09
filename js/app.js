@@ -267,7 +267,7 @@ let tempoTaps = [];
 
 function rotationLickIds() {
   const enrolled = new Set(lickRotation);
-  return MODULES.filter(module => module.id === "chord-tones" || enrolled.has(module.id)).map(module => module.id);
+  return MODULES.filter((module) => module.foundation || enrolled.has(module.id)).map((module) => module.id);
 }
 
 function nextRotationItem(id) {
@@ -334,7 +334,8 @@ function rememberModule(id) {
 }
 
 function addLickToRotation(id) {
-  if (id === "chord-tones" || !MODULES.some((module) => module.id === id)) return;
+  const module = MODULES.find((item) => item.id === id);
+  if (!module || module.foundation) return;
   if (!cloudSettings.userId && typeof refreshGuestLickState === "function") refreshGuestLickState();
   lickRotation = [...new Set([...lickRotation, id])];
   if (cloudSettings.userId) cloudSettings.setLick(id, true);
@@ -3444,7 +3445,7 @@ function enrollFromProgress(progress, previous = progress) {
   const hasMedalProgress = (module, snapshot) => module.lessons.some(
     (lesson) => snapshot.lessons?.[lesson.id]?.passedKeys?.length,
   ) || hasApplyPass(module, snapshot);
-  const licks = MODULES.filter(module => module.id !== "chord-tones"
+  const licks = MODULES.filter(module => !module.foundation
     && hasMedalProgress(module, progress)
     && (account || !(typeof guestRemovedLicks !== "undefined" && guestRemovedLicks?.has(module.id)))
     && (account || importGuest || !hasMedalProgress(module, previous))).map(module => module.id);

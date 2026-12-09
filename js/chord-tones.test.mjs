@@ -11,10 +11,12 @@ import { phraseMEI } from './mei.js';
 import { INSTRUMENTS } from './instruments.js';
 
 test('module one teaches all four qualities with independent learn/master lessons and unchanged workbook IDs', () => {
-  assert.equal(MODULES[0].id, 'chord-tones');
-  assert.equal(MODULES[0].lessons.length, 8);
-  assert.equal(MODULES[1].id, 'cmar');
-  assert.equal(MODULES[1].number, 2);
+  const tones = MODULES.find((module) => module.id === 'chord-tones');
+  assert.equal(MODULES[0].id, 'scales');
+  assert.equal(tones.number, 2);
+  assert.equal(tones.lessons.length, 8);
+  assert.equal(MODULES[2].id, 'cmar');
+  assert.equal(MODULES[2].number, 3);
   assert.ok(LESSONS.some(lesson => lesson.id === 'master-lick'));
   for (const quality of CHORD_QUALITIES) for (const kind of ['learn', 'master']) {
     const lessonId = `tones-${quality.id}-${kind}`;

@@ -119,6 +119,7 @@ export function lessonKeyQuality(lesson) {
  * All keys uses the full cycle. A custom set keeps that order and drops the rest.
  * The stored preference is a major key; each lick takes its relative tonic.
  * Chart chord-tone, tune, and integration lessons use the lesson's own key, once.
+ * Scales and Chord Tones use the selected tonic, not a relative minor.
  */
 export function lessonSessionPlan(lessonId, prefs) {
   const lesson = lessonById(lessonId);
@@ -132,7 +133,7 @@ export function lessonSessionPlan(lessonId, prefs) {
       keyIds: null,
     };
   }
-  if (lesson.chordTones) return {
+  if (lesson.chordTones || lesson.scales) return {
     keyMode: cycling ? cycleModeId(stored.keyMode) : 'one',
     startKeyId: lesson.chartId ? lesson.defaultKeyId : stored.startKeyId,
     majorKeyId: null,
@@ -240,9 +241,16 @@ export function cardKicker(cardId, lessonId) {
   return CARDS[cardId]?.kicker ?? cardId;
 }
 
+function scaleKeyLabel(concertKey, displayMode, lesson) {
+  const shown = displayKey(concertKey, displayMode, lesson.keyQuality ?? "major");
+  const tonic = shown.name.replace(/ (major|minor)$/, "");
+  return `${tonic} ${(lesson.qualityTitle ?? "scale").toLowerCase()}`;
+}
+
 export function sessionScreenTitle(session) {
   const lesson = lessonById(session.lessonId);
   if (lesson.chartTimed) return moduleForLesson(lesson.id).name;
+  if (lesson.scales) return scaleKeyLabel(getKey(currentKeyId(session)), session.displayMode, lesson);
   if (lesson.chordTones) return chordSymbolName(getKey(currentKeyId(session)), 0, lesson.chordQuality, session.displayMode, sessionKeyQuality(session));
   if (lesson.applyLesson) {
     return formatApplySessionHeader({
@@ -1699,7 +1707,7 @@ function wrapupModeLabel(lesson, session) {
 function wrapupLessonSubtitle(lesson) {
   const module = moduleForLesson(lesson.id);
   if (lesson.applyLesson) return `${module.name} · ${lesson.title}`;
-  if (lesson.chordTones && !lesson.chartId) return `${module.name} · ${lesson.qualityTitle}`;
+  if ((lesson.scales || lesson.chordTones) && !lesson.chartId) return `${module.name} · ${lesson.qualityTitle}`;
   if (lesson.chartId) return module.name;
   if (lesson.kind === "integrate" && lesson.coverTitle && lesson.coverTitle !== module.name) {
     return `${module.name} · ${lesson.coverTitle}`;
@@ -1712,6 +1720,7 @@ function keyLabelForSession(session, keyId) {
   if (lesson.applyLesson) {
     return sessionScreenTitle({ ...session, keyQueue: [keyId], keyIndex: 0 });
   }
+  if (lesson.scales) return scaleKeyLabel(getKey(keyId), session.displayMode, lesson);
   if (lesson.chordTones && !lesson.chartId) {
     return chordSymbolName(getKey(keyId), 0, lesson.chordQuality, session.displayMode, sessionKeyQuality(session));
   }
@@ -1744,7 +1753,7 @@ export function wrapupNextLesson(session, { rotationLickIds = [], rotationChartI
   if (lesson.chartId) {
     if (lesson.chartTimed) {
       const matchingLick = MODULES.find((item) => (
-        item.id !== "chord-tones"
+        !item.foundation
         && rotationLickIds.includes(item.id)
         && PRACTICE_CATALOG.groups.some((group) => (
           group.moduleId === item.id && group.choices.some((choice) => choice.chartId === lesson.chartId)
@@ -1777,7 +1786,7 @@ export function wrapupNextLesson(session, { rotationLickIds = [], rotationChartI
     return { kind: "chart-tones", mode: "master", chartId: lesson.chartId, label: "Next lesson · Master" };
   }
 
-  if (module.id === "chord-tones") {
+  if (module.foundation) {
     const index = module.lessons.findIndex((item) => item.id === lesson.id);
     if (index >= 0 && index + 1 < module.lessons.length) {
       const next = module.lessons[index + 1];

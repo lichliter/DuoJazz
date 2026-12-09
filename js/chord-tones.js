@@ -221,7 +221,11 @@ export function buildChartChordToneModule(chart) {
 
 export function buildChordToneExercises(charts = []) {
   const licks = [], forms = {}, applications = [], lessons = [], chartModules = [];
-  const module = { id: 'chord-tones', number: 1, name: 'Chord Tones', lickId: 'tones-major7', lessons: [] };
+  const module = {
+    id: 'chord-tones', number: 2, name: 'Chord Tones', lickId: 'tones-major7', foundation: true,
+    pathSections: CHORD_QUALITIES.map((quality) => ({ id: quality.id, title: quality.title, lessonField: 'chordQuality' })),
+    lessons: [],
+  };
   function exercise(id, quality, title) {
     const elements = chordToneIntervals(quality).map(interval => ({ type: 'note', interval, beats: 1 }));
     licks.push({ id, name: title, shortName: title, keyQuality: toneKeyQuality(quality), defaultKeyId: 'C', octave: -1, pickupBeats: 0, learnBeats: 4, elements });

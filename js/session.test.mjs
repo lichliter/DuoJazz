@@ -339,8 +339,10 @@ test("per-lesson preferences stay independent", () => {
 });
 
 test("recommended start is the first unfinished lesson", () => {
-  assert.equal(recommendedLessonId({}), 'tones-major7-learn');
-  const foundation = Object.fromEntries(MODULES[0].lessons.map(lesson => [lesson.id, TWELVE_KEY_IDS]));
+  assert.equal(recommendedLessonId({}), "scales-major-learn");
+  const scalesDone = Object.fromEntries(MODULES.find((module) => module.id === "scales").lessons.map((lesson) => [lesson.id, TWELVE_KEY_IDS]));
+  assert.equal(recommendedLessonId(scalesDone), "tones-major7-learn");
+  const foundation = Object.fromEntries(MODULES.filter((module) => module.foundation).flatMap((module) => module.lessons).map((lesson) => [lesson.id, TWELVE_KEY_IDS]));
   const recommend = keys => recommendedLessonId({ ...foundation, ...keys });
   const none = {};
   assert.equal(recommend(none), "learn-lick");
@@ -515,10 +517,10 @@ test("lessons stay unlocked and the module has 25 records", () => {
     "tune-so-what-cmar",
   ]);
   assert.deepEqual(
-    MODULES.slice(1, 6).map((module) => module.lessons.length),
+    MODULES.slice(2, 7).map((module) => module.lessons.length),
     [11, 9, 9, 11, 14],
   );
-  assert.ok(MODULES.slice(6, 31).every((module) => module.lessons.length >= 3 && module.lessons.length <= 5));
+  assert.ok(MODULES.slice(7, 32).every((module) => module.lessons.length >= 3 && module.lessons.length <= 5));
   const road = LESSONS.filter((lesson) => lesson.group !== "your-tunes" && lesson.group !== "my-tunes");
   assert.ok(road.length > 50);
   assert.equal(LESSONS.length, road.length + LESSONS.filter((lesson) => lesson.group === "your-tunes" || lesson.group === "my-tunes").length);
@@ -591,7 +593,7 @@ test("module home path zig-zags record sleeves and never locks a lesson", () => 
   assert.equal(allCmar.filter((node) => node.practice).every((node) => node.complete === false), true);
   assert.equal(allCmar.every((node) => node.recommended === false), true);
   const across = lessonPathNodes(defaultPrefs(), cmarKeys);
-  assert.equal(across.find((node) => node.recommended)?.id, "tones-major7-learn");
+  assert.equal(across.find((node) => node.recommended)?.id, "scales-major-learn");
 });
 
 test("vinyl tier follows keys-passed thresholds", () => {
@@ -750,10 +752,10 @@ test("modules sheet lists every module and omits Your tunes", () => {
   const data = modulesSheetData({}, { cmar: ["G"] });
   assert.equal(data.length, MODULES.length);
   assert.equal(data.some((module) => module.id === "tunes"), false);
-  assert.equal(data[1].number, 2);
-  assert.equal(data[1].lickName, "Cry Me a River");
-  assert.equal(data[1].keysMastered, 1);
-  assert.equal(data[30].number, 31);
+  assert.equal(data[2].number, 3);
+  assert.equal(data[2].lickName, "Cry Me a River");
+  assert.equal(data[2].keysMastered, 1);
+  assert.equal(data[31].number, 32);
 });
 
 test("quick view lists every module and record", () => {
@@ -765,21 +767,21 @@ test("quick view lists every module and record", () => {
   assert.deepEqual(data.map((module) => module.id), [...MODULES.map((module) => module.id), "tunes"]);
   assert.equal(data.flatMap((module) => module.records).length,
     LESSONS.filter((lesson) => lesson.group !== "application-practice" && lesson.group !== "chart-tones" && lesson.group !== "apply-ideas").length);
-  assert.equal(data[1].lickName, "Cry Me a River");
-  assert.equal(data[1].keysMastered, 1);
-  assert.equal(data[1].records[0].id, "learn-lick");
-  assert.equal(data[1].records[0].number, "01");
-  assert.equal(data[1].records[0].title, "Learn the lick");
-  assert.equal(data[1].records[0].context, "The cell in this key");
-  assert.equal(data[1].records[0].keysPassed, 2);
-  assert.equal(data[1].records[1].id, "master-lick");
-  assert.equal(data[1].records[1].number, "02");
-  assert.equal(data[1].records[1].keysPassed, 0);
-  assert.equal(data[1].records[2].keysPassed, 0);
-  assert.equal(data[1].records[2].number, "Practice");
-  assert.equal(data[2].lickName, "Embellished Minor Resolution");
-  assert.equal(data[2].keysMastered, 0);
-  assert.equal(data[3].records.some((record) => record.id === "gts-learn"), true);
+  assert.equal(data[2].lickName, "Cry Me a River");
+  assert.equal(data[2].keysMastered, 1);
+  assert.equal(data[2].records[0].id, "learn-lick");
+  assert.equal(data[2].records[0].number, "01");
+  assert.equal(data[2].records[0].title, "Learn the lick");
+  assert.equal(data[2].records[0].context, "The cell in this key");
+  assert.equal(data[2].records[0].keysPassed, 2);
+  assert.equal(data[2].records[1].id, "master-lick");
+  assert.equal(data[2].records[1].number, "02");
+  assert.equal(data[2].records[1].keysPassed, 0);
+  assert.equal(data[2].records[2].keysPassed, 0);
+  assert.equal(data[2].records[2].number, "Practice");
+  assert.equal(data[3].lickName, "Embellished Minor Resolution");
+  assert.equal(data[3].keysMastered, 0);
+  assert.equal(data[4].records.some((record) => record.id === "gts-learn"), true);
 });
 
 test("quick view jump targets resolve to the right module or lesson id", () => {
@@ -1175,6 +1177,16 @@ test("wrapupNextLesson routes Learn -> Master -> Integrate (not next lick), plus
   assert.equal(tone1.kind, "lesson");
   assert.equal(tone1.lessonId, "tones-major7-master");
   assert.equal(tone1.label, "Next lesson · Master Major 7");
+
+  const scaleRotation = ["scales", "chord-tones", "cmar", "emr"];
+  const scaleLearn = wrapupNextLesson(createSession({ lessonId: "scales-major-learn" }), { rotationLickIds: scaleRotation });
+  assert.equal(scaleLearn.lessonId, "scales-major-master");
+  assert.equal(scaleLearn.label, "Next lesson · Master Major");
+  const scaleLast = wrapupNextLesson(createSession({ lessonId: "scales-melodic-minor-master" }), { rotationLickIds: scaleRotation });
+  assert.equal(scaleLast.kind, "lesson");
+  assert.equal(scaleLast.lessonId, "tones-major7-learn");
+  assert.equal(scaleLast.moduleId, "chord-tones");
+  assert.equal(scaleLast.label, "Next lesson · Chord Tones");
 
   const toneLast = wrapupNextLesson(createSession({ lessonId: "tones-halfdim7-master" }), { rotationLickIds: rotation });
   assert.equal(toneLast.kind, "lesson");

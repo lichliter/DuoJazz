@@ -43,7 +43,7 @@ export function setupLibraryPicker({
   const breadcrumbs = document.getElementById('library-category');
   const categoryToolbar = breadcrumbs.parentElement;
   const tabs = [...dialog.querySelectorAll('[data-library-tab]')];
-  const licks = modules.filter(item => item.id !== 'chord-tones');
+  const licks = modules.filter(item => !item.foundation);
   let type = 'licks';
   let browsing = false;
   let category = null;
@@ -345,7 +345,7 @@ export function setupLibraryPicker({
     pick.append(itemCopy(item));
     if (progress > 0) pick.append(masteryBadge(progress));
     row.append(pick);
-    if (item.id !== 'chord-tones') {
+    if (!item.foundation) {
       const removeItem = () => {
         const next = row.nextElementSibling?.querySelector('button') ?? row.previousElementSibling?.querySelector('button');
         const nextId = next?.dataset.testid;

@@ -566,7 +566,7 @@ test("browse charts stays windowed, searchable, and tappable before the full lis
     let release;
     const pending = new Promise((resolve) => { release = resolve; });
     const picker = setupLibraryPicker({
-      modules: [{ id: "chord-tones", name: "Chord Tones" }, { id: "alpha", name: "Alpha Lick" }, { id: "beta", name: "Beta Lick" }],
+      modules: [{ id: "chord-tones", name: "Chord Tones", foundation: true }, { id: "alpha", name: "Alpha Lick" }, { id: "beta", name: "Beta Lick" }],
       charts: [{ id: "saved-blues", title: "Saved Blues", composer: "Dorham", style: "bossa", keyQuality: "minor" }],
       getRotation: (type) => (type === "charts" ? ["tune-0000"] : ["beta"]),
       getProgress: () => ({}),
@@ -633,7 +633,7 @@ test("browse charts keeps the dialog usable when the catalog cannot load", async
   const dom = installDom();
   try {
     const picker = setupLibraryPicker({
-      modules: [{ id: "chord-tones", name: "Chord Tones" }],
+      modules: [{ id: "chord-tones", name: "Chord Tones", foundation: true }],
       charts: [
         { id: "blue-bossa", title: "Blue Bossa", composer: "Kenny Dorham", style: "bossa", keyQuality: "minor", haystack: "blue bossa kenny dorham bossa" },
         { id: "saved-waltz", title: "Saved Waltz", composer: "Shorter", style: "waltz", keyQuality: "major", haystack: "saved waltz shorter waltz" },
@@ -668,7 +668,7 @@ test("chart search matches a transposed key label and the concert key text", asy
   const dom = installDom();
   try {
     const picker = setupLibraryPicker({
-      modules: [{ id: "chord-tones", name: "Chord Tones" }],
+      modules: [{ id: "chord-tones", name: "Chord Tones", foundation: true }],
       charts: [],
       getRotation: () => [],
       getProgress: () => ({}),
@@ -711,7 +711,7 @@ test("browse charts retries a failed catalog load when browse is opened again", 
   try {
     let calls = 0;
     const picker = setupLibraryPicker({
-      modules: [{ id: "chord-tones", name: "Chord Tones" }],
+      modules: [{ id: "chord-tones", name: "Chord Tones", foundation: true }],
       charts: [{ id: "blue-bossa", title: "Blue Bossa", composer: "Kenny Dorham", haystack: "blue bossa" }],
       getRotation: () => ["blue-bossa"],
       getProgress: () => ({}),
@@ -798,7 +798,7 @@ test("switching library tabs or closing browse marks a newer navigation", () => 
   try {
     const marks = [];
     const picker = setupLibraryPicker({
-      modules: [{ id: "chord-tones", name: "Chord Tones" }, { id: "alpha", name: "Alpha Lick" }],
+      modules: [{ id: "chord-tones", name: "Chord Tones", foundation: true }, { id: "alpha", name: "Alpha Lick" }],
       charts: [{ id: "blue-bossa", title: "Blue Bossa" }],
       getRotation: () => [],
       getProgress: () => ({}),
@@ -833,7 +833,7 @@ test("picking a chart does not navigate when close fires after openItem, and dis
       queuedCloses.push(() => dom.dialog.dispatchEvent({ type: "close", target: dom.dialog }));
     };
     const picker = setupLibraryPicker({
-      modules: [{ id: "chord-tones", name: "Chord Tones" }],
+      modules: [{ id: "chord-tones", name: "Chord Tones", foundation: true }],
       charts: [{ id: "blue-bossa", title: "Blue Bossa", composer: "Kenny Dorham" }],
       getRotation: () => ["blue-bossa"],
       getProgress: () => ({}),
@@ -1038,12 +1038,13 @@ test("explore licks still separates added licks from the available list", () => 
   try {
     const picker = setupLibraryPicker({
       modules: [
-        { id: "chord-tones", name: "Chord Tones" },
+        { id: "scales", name: "Scales", foundation: true },
+        { id: "chord-tones", name: "Chord Tones", foundation: true },
         { id: "alpha", name: "Alpha Lick" },
         { id: "beta", name: "Beta Lick" },
       ],
       charts: [],
-      getRotation: () => ["beta"],
+      getRotation: (type) => (type === "charts" ? [] : ["scales", "chord-tones", "beta"]),
       getProgress: () => ({}),
       onEnrollment: () => {},
       onPick: () => {},
@@ -1052,7 +1053,12 @@ test("explore licks still separates added licks from the available list", () => 
       engravePreview: async () => {},
       previewAudio: libraryAudio(),
     });
+    picker.open("licks");
+    assert.equal(dom.list.querySelector('[aria-label="Remove Scales"]'), null);
+    assert.equal(dom.list.querySelector('[aria-label="Remove Chord Tones"]'), null);
     picker.open("licks", { browse: true });
+    assert.equal(dom.list.textContent.includes("Scales"), false);
+    assert.equal(dom.list.textContent.includes("Chord Tones"), false);
     dom.search.value = "lick";
     dom.search.dispatchEvent({ type: "input" });
     const added = dom.list.querySelector(".library-added-section");
@@ -1131,7 +1137,7 @@ test("browse charts labels enrolled rows Open and unenrolled rows Preview", asyn
   const dom = installDom();
   try {
     const picker = setupLibraryPicker({
-      modules: [{ id: "chord-tones", name: "Chord Tones" }],
+      modules: [{ id: "chord-tones", name: "Chord Tones", foundation: true }],
       charts: [
         { id: "blue-bossa", title: "Blue Bossa", composer: "Kenny Dorham" },
         { id: "all-blues", title: "All Blues", composer: "Miles Davis" },
