@@ -6,10 +6,11 @@
  */
 
 import { LESSONS, TWELVE_KEY_IDS, relativeMajorId, normalizeKeyId, moduleForLesson, MODULES } from "./session.js";
-import { writeStoredJson } from "./storage.js";
+import { clearStorageFailure, writeStoredJson } from "./storage.js";
 
 export const MASTERY_KEY = "duojazz-mastery-v1";
 let activeMasteryKey = MASTERY_KEY;
+const pendingJournal = new Map();
 export function setMasteryAccount(userId) {
   activeMasteryKey = userId ? `${MASTERY_KEY}:${userId}` : MASTERY_KEY;
 }
@@ -392,27 +393,62 @@ export function pruneMasteryJournal(rows, key = activeMasteryKey, storage = unde
       const tuple = [row.lesson_id, row.kind, row.key_id];
       const journalKey = prefix + encodeURIComponent(JSON.stringify(tuple));
       target.removeItem(journalKey);
+      pendingJournal.delete(journalKey);
+      clearStorageFailure(journalKey);
     }
   } catch { /* Safe to leave redundant journal entries if storage is unavailable. */ }
 }
 
-export function saveMastery(mastery) {
-  const next = mergeMastery(loadMastery(), mastery);
-  let journalSaved = true;
-  for (const [id, lesson] of Object.entries(next.lessons)) {
-    if (!lesson.passedKeys.length && !lesson.learnedKeys.length) continue;
+function storedSnapshot() {
+  let raw = null;
+  try {
+    raw = JSON.parse(localStorage.getItem(activeMasteryKey) ?? "null");
+  } catch {
+    return emptyMastery();
+  }
+  return normalizeMastery(raw);
+}
+
+/** Append journal rows for passes that are not already in the snapshot. */
+function journalNewPasses(next, snapshot) {
+  const saved = new Set();
+  for (const [id, lesson] of Object.entries(snapshot?.lessons ?? {})) {
     for (const kind of ["passedKeys", "learnedKeys"]) {
-      for (const pitch of lesson[kind]) {
+      for (const pitch of lesson?.[kind] ?? []) saved.add(`${id}\0${kind}\0${pitch}`);
+    }
+  }
+  // A snapshot write can succeed even when an individual journal write failed.
+  // Retry only this account's rows, including any lost from a stale snapshot.
+  let journalSaved = true;
+  for (const [key, row] of pendingJournal) {
+    if (!key.startsWith(`${activeMasteryKey}:earned:`)) continue;
+    if (writeStoredJson(key, row)) pendingJournal.delete(key);
+    else journalSaved = false;
+  }
+  for (const [id, lesson] of Object.entries(next.lessons)) {
+    for (const kind of ["passedKeys", "learnedKeys"]) {
+      for (const pitch of lesson?.[kind] ?? []) {
+        if (saved.has(`${id}\0${kind}\0${pitch}`)) continue;
         const row = [storedProgressLessonId(id), kind, pitch];
         const serialized = JSON.stringify(row);
         const key = `${activeMasteryKey}:earned:${encodeURIComponent(serialized)}`;
         try { if (localStorage.getItem(key) === serialized) continue; } catch {}
-        journalSaved = writeStoredJson(key, row) && journalSaved;
+        if (pendingJournal.has(key)) continue;
+        if (!writeStoredJson(key, row)) {
+          pendingJournal.set(key, row);
+          journalSaved = false;
+        }
       }
     }
   }
-  // Separate immutable earned-key records survive two tabs replacing the
-  // snapshot simultaneously. The compact snapshot omits empty lessons.
+  return journalSaved;
+}
+
+export function saveMastery(mastery) {
+  const next = mergeMastery(loadMastery(), mastery);
+  // The journal records only new passes. Snapshot persistence is separate, so
+  // a later settings save cannot recreate earned keys that sync already pruned.
+  const journalSaved = journalNewPasses(next, storedSnapshot());
   const saved = writeStoredJson(activeMasteryKey, compactMastery(next));
   globalThis.dispatchEvent?.(new Event("duojazz-progress-saved"));
   return saved && journalSaved;

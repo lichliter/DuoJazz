@@ -57,7 +57,8 @@ function appContext(names, overrides = {}) {
     PRACTICE_CATALOG,
     enrollFromProgress: noop,
     structuredClone,
-    savedPrefs: sessions.defaultPrefs(),
+    savedPrefs: sessions.compactPrefs(sessions.defaultPrefs()),
+    loadPrefs: sessions.defaultPrefs,
     SELECTED_MODULE_KEY: "duojazz.selectedModule.v1",
     deepLinkOverrides: { module: null, auto: null },
     URLSearchParams,
@@ -3332,4 +3333,22 @@ test("halt drops the Apply spotter and its timer", () => {
   assert.equal(context.transport.stopped, true);
   assert.equal(context.monitor.stopped, true);
   assert.equal(cleared, 1);
+});
+
+test("guest persist retries a failed tempo edit on the next save", () => {
+  let writes = 0;
+  let stored;
+  const context = appContext(["persist", "renderStorageNotice"], {
+    writeStoredJson(key, value) {
+      if (++writes === 1) return false;
+      stored = value;
+      return true;
+    },
+  });
+  context.prefs.tempo = 112;
+  context.persist();
+  context.prefs.metronome = true;
+  context.persist();
+  assert.equal(stored.tempo, 112);
+  assert.equal(stored.metronome, true);
 });

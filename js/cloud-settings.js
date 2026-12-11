@@ -1,3 +1,4 @@
+import { CHART_MODULES, MODULES } from './registry.js';
 import { clearStorageFailure, writeStoredJson } from './storage.js';
 
 export const SETTINGS_KEY = 'duojazz.accountSettings.v1';
@@ -162,10 +163,13 @@ export function createCloudSettings({ storage, onChange = () => {}, now = Date.n
       for (const id of changes[field]) if (previous[field].includes(id)) delete flat[`${prefix}:${id}`];
     }
     if (record(changes.modules)) {
+      const loaded = new Set([...MODULES, ...CHART_MODULES].map(module => module.id));
       for (const [id, mod] of Object.entries(previous.modules ?? {})) {
-        if (mod?.tempo !== undefined && changes.modules[id]?.tempo === undefined) {
-          flat[`module:${id}:tempo`] = null;
-        }
+        if (mod?.tempo === undefined || changes.modules[id]?.tempo !== undefined) continue;
+        // Omitting a loaded module clears its tempo. An unloaded chart was not
+        // part of this edit, so a tempo change elsewhere must not reset it.
+        if (!Object.hasOwn(changes.modules, id) && !loaded.has(id)) continue;
+        flat[`module:${id}:tempo`] = null;
       }
     }
     const changed = Object.entries(flat).filter(([name, value]) => !same(entries[name]?.value ?? fieldDefault(name), value));

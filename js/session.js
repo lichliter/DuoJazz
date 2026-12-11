@@ -685,13 +685,30 @@ export function normalizePrefs(raw) {
   }
   const modules = {};
   const rawModules = raw?.modules;
+  const loadedModuleIds = new Set();
   for (const module of [...MODULES, ...CHART_MODULES]) {
+    loadedModuleIds.add(module.id);
     const entry = rawModules?.[module.id];
     const tempo = normalizeTempoOverride(entry?.tempo);
     modules[module.id] = {
       studyMode: normalizeStudyMode(entry?.studyMode),
       ...(tempo !== null ? { tempo } : {}),
     };
+  }
+  // Charts that are not loaded yet still have saved tempos. Keep those
+  // preferences so a later edit does not treat their absence as a reset.
+  if (rawModules && typeof rawModules === "object") {
+    for (const [id, entry] of Object.entries(rawModules)) {
+      if (loadedModuleIds.has(id) || !/^[a-z0-9-]+$/.test(id)) continue;
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const tempo = normalizeTempoOverride(entry.tempo);
+      const studyMode = entry.studyMode === "practice" ? "practice" : undefined;
+      if (tempo === null && studyMode !== "practice") continue;
+      modules[id] = {
+        studyMode: studyMode ?? "learn",
+        ...(tempo !== null ? { tempo } : {}),
+      };
+    }
   }
   return {
     ...(raw ?? {}),
@@ -744,6 +761,32 @@ export function compactPrefs(prefs) {
     }
   }
   return { ...prefs, lessons, modules };
+}
+
+// Apply this tab's edits to the latest compact guest snapshot. A missing
+// override is a reset only when it was present in this tab's previous save.
+export function mergeGuestPrefs(previous, next, latest) {
+  const merged = structuredClone(latest);
+  function applyEdits(before, after, target) {
+    for (const field of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (JSON.stringify(before[field]) === JSON.stringify(after[field])) continue;
+      if (Object.hasOwn(after, field)) target[field] = after[field];
+      else delete target[field];
+    }
+  }
+  const { modules: oldModules, lessons: oldLessons, ...before } = previous;
+  const { modules, lessons, ...after } = next;
+  applyEdits(before, after, merged);
+  for (const [oldRows, rows, target] of [[oldModules, modules, merged.modules], [oldLessons, lessons, merged.lessons]]) {
+    for (const id of new Set([...Object.keys(oldRows), ...Object.keys(rows)])) {
+      const row = { ...target[id] };
+      const defaults = target === merged.lessons ? defaultLessonPref(id) : {};
+      applyEdits({ ...defaults, ...oldRows[id] }, { ...defaults, ...rows[id] }, row);
+      if (Object.keys(row).length) target[id] = row;
+      else delete target[id];
+    }
+  }
+  return compactPrefs(merged);
 }
 
 export function setAllKeys(prefs, allKeys) {

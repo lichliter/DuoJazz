@@ -244,9 +244,9 @@ export async function initAccount({ getProgress, onProgress, onOpenProfile, sett
             onProgress(merged, false);
             const saved = saveMastery(merged);
             applying = false;
-            if (saved && (delta.length || remote.length)) {
-              pruneMasteryJournal(delta.length ? delta : remote);
-            }
+            // Confirmed rows leave the journal once the snapshot holds them.
+            // Unconfirmed offline passes stay journaled for the next sync.
+            if (saved) pruneMasteryJournal([...delta, ...remote]);
             return saved;
           })(),
         ]);

@@ -48,6 +48,7 @@ import {
   normalizePrefs,
   normalizeAccountPrefs,
   compactPrefs,
+  mergeGuestPrefs,
   defaultPrefs,
   recommendedLessonId,
   createSession,
@@ -361,7 +362,13 @@ function persist() {
   if (cloudSettings.userId) {
     const changed = changedPreferences(savedPrefs, nextCompact);
     if (Object.keys(changed).length) cloudSettings.set(changed);
-  } else writeStoredJson(PREFS_KEY, nextCompact);
+  } else {
+    const latest = compactPrefs(loadPrefs());
+    if (!writeStoredJson(PREFS_KEY, mergeGuestPrefs(savedPrefs, nextCompact, latest))) {
+      renderStorageNotice();
+      return;
+    }
+  }
   savedPrefs = structuredClone(nextCompact);
   renderStorageNotice();
 }

@@ -36,6 +36,7 @@ import {
   jumpToWrapup,
   recommendedLessonId,
   normalizePrefs,
+  mergeGuestPrefs,
   defaultPrefs,
   markLessonStarted,
   persistLessonMelodyRegister,
@@ -1070,6 +1071,22 @@ test("per-module tempo overrides apply across a lick's Learn, Master, and Integr
   assert.equal(lessonTempo(prefs, "learn-lick"), 108);
   assert.deepEqual(compactPrefs(prefs).modules, {});
 
+  const unloaded = "chart-not-loaded-yet";
+  prefs = normalizePrefs({
+    tempo: 96,
+    modules: { [unloaded]: { tempo: 72, studyMode: "practice" }, cmar: { tempo: 80 } },
+  });
+  assert.equal(prefs.modules[unloaded].tempo, 72);
+  assert.equal(prefs.modules[unloaded].studyMode, "practice");
+  prefs = setModuleTempo(prefs, "emr-learn", 90);
+  assert.equal(prefs.modules[unloaded].tempo, 72);
+  assert.equal(moduleTempoOverride(prefs, "cmar"), 80);
+  assert.equal(compactPrefs(prefs).modules[unloaded].tempo, 72);
+  prefs = resetModuleTempo(prefs, "learn-lick");
+  assert.equal(prefs.modules.cmar.tempo, undefined);
+  assert.equal(prefs.modules[unloaded].tempo, 72);
+  assert.equal(compactPrefs(normalizePrefs({ modules: { [unloaded]: { tempo: null } } })).modules[unloaded], undefined);
+
   const { stepTapTempo } = await import("./session.js");
   let tap = stepTapTempo([], 1000);
   assert.equal(tap.tempo, null);
@@ -1216,4 +1233,24 @@ test("wrapupNextLesson routes Learn -> Master -> Integrate (not next lick), plus
   const chartMasterExplore = wrapupNextLesson(createSession({ lessonId: "tones-chart-autumn-leaves-timed-master" }), { rotationLickIds: ["chord-tones"], rotationChartIds: ["autumn-leaves"] });
   assert.equal(chartMasterExplore.kind, "explore-charts");
   assert.equal(chartMasterExplore.label, "Explore charts");
+});
+
+test("guest tabs preserve newer chart tempos and reset only edited overrides", () => {
+  const saved = { metronome: false, modules: { "26-2": { tempo: 72 } }, lessons: {} };
+  const latest = { ...saved, modules: { "26-2": { tempo: 88, studyMode: "practice" } } };
+  const toggled = mergeGuestPrefs(saved, { ...saved, metronome: true }, latest);
+  assert.deepEqual(toggled, { ...latest, metronome: true });
+  const reset = mergeGuestPrefs(saved, { ...saved, modules: {} }, latest);
+  assert.deepEqual(reset.modules, { "26-2": { studyMode: "practice" } });
+  assert.equal(latest.modules["26-2"].tempo, 88);
+});
+
+test("compact lesson defaults do not undo other guest tab edits", () => {
+  const saved = { modules: {}, lessons: {} };
+  const row = { keyMode: "one", tempo: 96, melodyRegister: 0 };
+  const next = { ...saved, lessons: { "learn-lick": { ...row, melodyRegister: 1 } } };
+  const latest = { ...saved, lessons: { "learn-lick": { ...row, keyMode: "all" } } };
+  const merged = mergeGuestPrefs(saved, next, latest);
+  assert.deepEqual(merged.lessons["learn-lick"], { ...row, keyMode: "all", melodyRegister: 1 });
+  assert.deepEqual(mergeGuestPrefs(next, saved, merged), latest);
 });

@@ -277,6 +277,49 @@ test('rotation defaults enroll saved progress without overriding an explicit rem
   assert.equal(api.rows.get('a:lick:cmar').value, false);
 });
 
+test('an unrelated tempo change keeps saved tempos for charts that are not loaded', async () => {
+  const { CHART_MODULES, MODULES } = await import('./registry.js');
+  const { compactPrefs, normalizeAccountPrefs, resetModuleTempo, setModuleTempo } = await import('./session.js');
+  const unloaded = 'chart-not-loaded-yet';
+  assert.equal([...MODULES, ...CHART_MODULES].some(module => module.id === unloaded), false);
+  const api = server();
+  const settings = createCloudSettings({ storage: storage() });
+  settings.activate('a');
+  settings.set({ tempo: 96, modules: { [unloaded]: { tempo: 72 }, 'south-of-the-river': { tempo: 80 } } });
+  await settings.sync(api);
+
+  settings.set({ tempo: 112 });
+  settings.set({ modules: { 'south-of-the-river': { tempo: 88 } } });
+  assert.equal(settings.values().modules[unloaded].tempo, 72);
+  assert.equal(settings.values().modules['south-of-the-river'].tempo, 88);
+
+  let prefs = normalizeAccountPrefs(settings.values());
+  assert.equal(prefs.modules[unloaded].tempo, 72);
+  let saved = compactPrefs(prefs);
+  prefs = setModuleTempo(prefs, 'learn-lick', 100);
+  settings.set(changedPreferences(saved, compactPrefs(prefs)));
+  assert.equal(settings.values().modules[unloaded].tempo, 72);
+  assert.equal(settings.values().modules.cmar.tempo, 100);
+  assert.equal(prefs.modules[unloaded].tempo, 72);
+
+  saved = compactPrefs(prefs);
+  prefs = resetModuleTempo(prefs, 'learn-lick');
+  settings.set(changedPreferences(saved, compactPrefs(prefs)));
+  assert.equal(settings.values().modules.cmar, undefined);
+  assert.equal(settings.values().modules[unloaded].tempo, 72);
+
+  settings.set({ modules: { [unloaded]: { tempo: null } } });
+  assert.equal(settings.values().modules[unloaded], undefined);
+  settings.set({ modules: { [unloaded]: { tempo: 72 }, 'south-of-the-river': { tempo: 80 } } });
+  settings.set({ modules: {} });
+  assert.equal(settings.values().modules[unloaded].tempo, 72);
+  assert.equal(settings.values().modules['south-of-the-river'], undefined);
+  await settings.sync(api);
+  assert.equal(api.rows.get(`a:module:${unloaded}:tempo`).value, 72);
+  assert.equal(api.rows.get('a:module:south-of-the-river:tempo').value, null);
+  assert.equal(api.rows.get('a:module:cmar:tempo').value, null);
+});
+
 test('per-module tempo overrides sync across devices and resetting clears the remote override', async () => {
   const api = server();
   const first = createCloudSettings({ storage: storage() });

@@ -1,3 +1,4 @@
+import { storageWarning } from "./storage.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { progressRows, mergeProgress, claimGuestProgress, GUEST_OWNER_KEY } from "./cloud-progress.js";
@@ -155,6 +156,44 @@ test('compact mastery stays sparse on disk, preserves schema, and prunes synced 
   } finally { globalThis.localStorage = original; setMasteryAccount(null); }
 });
 
+test('pruned earned keys stay gone across unchanged saves, and a new pass stays on its account', () => {
+  const original = globalThis.localStorage;
+  const values = new Map();
+  globalThis.localStorage = {
+    get length() { return values.size; }, key: i => [...values.keys()][i],
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  const earned = account => [...values.keys()].filter(key => key.startsWith(`duojazz-mastery-v1:${account}:earned:`));
+  try {
+    setMasteryAccount('prune-user');
+    saveMastery(recordQuizPass(emptyMastery(), 'master-lick', 'C'));
+    assert.equal(earned('prune-user').length, 1);
+    pruneMasteryJournal(progressRows(loadMastery(), 'prune-user'));
+    assert.equal(earned('prune-user').length, 0);
+    saveMastery(loadMastery());
+    saveMastery(loadMastery());
+    assert.equal(earned('prune-user').length, 0);
+    assert.deepEqual(loadMastery().lessons['master-lick'].passedKeys, ['C']);
+    saveMastery(recordQuizPass(loadMastery(), 'master-lick', 'G'));
+    assert.equal(earned('prune-user').length, 1);
+    assert.deepEqual(loadMastery().lessons['master-lick'].passedKeys, ['C', 'G']);
+    setMasteryAccount('other-user');
+    assert.equal(loadMastery().masteredKeys.length, 0);
+    saveMastery(recordQuizPass(emptyMastery(), 'master-lick', 'D'));
+    assert.deepEqual(loadMastery().lessons['master-lick'].passedKeys, ['D']);
+    assert.equal(earned('other-user').length, 1);
+    setMasteryAccount('prune-user');
+    assert.deepEqual(loadMastery().lessons['master-lick'].passedKeys, ['C', 'G']);
+    assert.equal(earned('prune-user').length, 1);
+    saveMastery(loadMastery());
+    assert.equal(earned('prune-user').length, 1);
+  } finally {
+    globalThis.localStorage = original;
+    setMasteryAccount(null);
+  }
+});
+
 test('guest progress migration includes earned-key journal entries even when snapshot is absent', () => {
   const values = new Map();
   const row = ['master-lick', 'passedKeys', 'F'];
@@ -203,5 +242,31 @@ test('Sextuplet Run upgrades minor-key snapshots, journals and remote rows exact
   } finally {
     globalThis.localStorage = original;
     setMasteryAccount(null);
+  }
+});
+
+test("failed earned-key writes retry after the snapshot succeeds", () => {
+  const original = globalThis.localStorage;
+  const values = new Map();
+  let failJournal = true;
+  globalThis.localStorage = {
+    getItem: key => values.get(key) ?? null,
+    setItem(key, value) {
+      if (failJournal && key.includes(":earned:")) throw new Error("quota");
+      values.set(key, value);
+    },
+  };
+  try {
+    setMasteryAccount(null);
+    const progress = recordQuizPass(emptyMastery(), "master-lick", "C");
+    assert.equal(saveMastery(progress), false);
+    assert.ok(storageWarning());
+    assert.ok(values.has("duojazz-mastery-v1"));
+    failJournal = false;
+    assert.equal(saveMastery(progress), true);
+    assert.ok([...values.keys()].some(key => key.includes(":earned:")));
+    assert.equal(storageWarning(), "");
+  } finally {
+    globalThis.localStorage = original;
   }
 });
