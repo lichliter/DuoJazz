@@ -232,6 +232,16 @@ function southBlockEntry({
   };
 }
 
+const tritoneId = "tritone-ii-v-i";
+const tritoneLearn = `${tritoneId}-learn`;
+const tritoneName = "Tritone ii–V–I";
+const tritoneSource = "@_mariovenneri · Licks You Should Know #8 · screenshot reading";
+const tritoneCadence = [
+  { root: 2, family: "minor", beats: 4, qualities: ["minor7"], quality: "minor7" },
+  { root: 1, family: "dominant", beats: 4, qualities: ["dominant7"], quality: "dominant7", usesFlats: true },
+  { root: 0, family: "major", beats: 4, qualities: ["major7"], quality: "major7" },
+];
+
 export const CUSTOM_LICKS = [
   {
     lick: {
@@ -620,4 +630,55 @@ export const CUSTOM_LICKS = [
     },
   },
   ...southBlocks.map(southBlockEntry),
+  {
+    lick: {
+      id: tritoneId, name: tritoneName, shortName: tritoneName, source: tritoneSource,
+      octave: -1, pickupBeats: 0, learnBeats: 12, keyQuality: "major", defaultKeyId: "B",
+      // The two offbeat holds sound continuously across the barlines.
+      elements: [
+        N(12, 1, { diatonicStep: 7 }),
+        N(9, 0.5, { diatonicStep: 5 }),
+        N(5, 0.5, { diatonicStep: 3 }),
+        N(2, 0.5, { diatonicStep: 1 }),
+        N(5, 0.5, { diatonicStep: 3 }),
+        N(9, 0.5, { diatonicStep: 5 }),
+        N(12, 1.5, { diatonicStep: 7 }),
+        N(8, 0.5, { diatonicStep: 5 }),
+        N(5, 0.5, { diatonicStep: 3 }),
+        N(1, 0.5, { diatonicStep: 1 }),
+        N(5, 0.5, { diatonicStep: 3 }),
+        N(8, 0.5, { diatonicStep: 5 }),
+        N(11, 2.5, { diatonicStep: 6 }),
+        R(2),
+      ],
+    },
+    learnForm: {
+      id: tritoneLearn, title: tritoneName, shortTitle: "The lick", keyQuality: "major",
+      bars: tritoneCadence.map(({ root, quality, beats, usesFlats }) => bar([chord(root, quality, beats, { usesFlats })])),
+    },
+    learnApplication: {
+      id: tritoneLearn, lickId: tritoneId, formId: tritoneLearn, label: "Learn the lick",
+      cellTonicInterval: 0, phraseStartBar: 1, leadIn: [], resolve: [], copyKind: "learn",
+    },
+    module: {
+      id: tritoneId, lickId: tritoneId, name: tritoneName,
+      lessons: [{
+        id: tritoneLearn, kind: "learn", applicationId: tritoneLearn,
+        title: "Learn the lick", coverTitle: "Learn the lick", defaultKeyId: "B",
+        summary: "Hold the & of 4 across each barline. Release on beat 3 of the last bar.",
+        context: "Major · ii–♭II7–I",
+      }],
+    },
+    practiceDefinitions({ elements }) {
+      return [{
+        lickId: tritoneId, id: "tritone-cadence", label: "ii–♭II7–I",
+        description: "Carry the seventh of ii over ♭II7, then anticipate the major seventh of I.",
+        source: `${tritoneSource} · inferred practice harmony`,
+        exampleTitle: "Tritone substitution cadence",
+        variants: [{
+          id: "original", label: "Descending half steps", elements, pickupBeats: 0, pattern: tritoneCadence,
+        }],
+      }];
+    },
+  },
 ];

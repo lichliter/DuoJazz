@@ -360,7 +360,10 @@ test("Apply headers spell the named degree and keep jazz progression roots", () 
   assert.deepEqual(harmRoots("apply-dct-ii-v-i-learn", "C"), ["C-7", "F7", "BbM7"]);
   assert.deepEqual(harmRoots("apply-dlr-tritone-sub-learn", "C", "trumpet"), ["Eb7#11", "DM7"]);
 
-  assert.equal(PRACTICE_CATALOG.applyLessons.length, 166);
+  assert.deepEqual(applyHeader("apply-tritone-ii-v-i-tritone-cadence-learn", "B"), {
+    title: "C♯−7 → C7 → B△7", subtitle: "ii–♭II7–I",
+  });
+  assert.equal(PRACTICE_CATALOG.applyLessons.length, 167);
   const modes = INSTRUMENTS.map((instrument) => instrument.id);
   const NAT_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const PROG_STEPS = { 0: 0, 2: 1, 5: 3, 7: 4, 9: 5, 11: 6 };
@@ -397,7 +400,9 @@ test("Apply headers spell the named degree and keep jazz progression roots", () 
             // Tritone subs resolving onto E♭, A♭, or B♭ use standard jazz enharmonic E7→E♭, A7→A♭, B7→B♭
             // because exact minor-2nd letter spelling requires F♭/B♭♭/C♭ or D♯△7/G♯△7/A♯△7.
             const unavoidableTritoneEnharmonic = up === 11 && [3, 8, 10].includes(parts[index].pc) && got === 0;
-            if (want != null && got !== want && !unavoidableTritoneEnharmonic) {
+            // ii–♭II7–I lowers the second degree chromatically before resolving.
+            const loweredSecond = application.lickId === "tritone-ii-v-i" && up === 11 && got === 0;
+            if (want != null && got !== want && !unavoidableTritoneEnharmonic && !loweredSecond) {
               failures.push(`${where}: ${header.title} (step ${index}: letter steps ${got}, want ${want})`);
             }
           }

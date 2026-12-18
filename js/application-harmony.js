@@ -261,6 +261,8 @@ function progressionBottom(pattern) {
     case "7:minor->0:dominant->5:major":
     case "0:minor->5:dominant->10:major":
       return "ii–V–I";
+    case "2:minor->1:dominant->0:major":
+      return "ii–♭II7–I";
     case "2:dominant->7:dominant->0:major":
       return "II7–V–I";
     case "2:halfdim->7:dominant->0:major":
@@ -358,6 +360,7 @@ function progressionTop(definition, variant) {
     if (defId === "minor-ii-v-i") return "11→9";
     return "9→9";
   }
+  if (lickId === "tritone-ii-v-i") return "→ 7";
   if (lickId === "lotus-inspired") return "1m";
   if (lickId === "south-of-the-river") {
     const base = LICK_SHAPE_BASE[lickId] ?? { offset: 0, suffix: "m" };
@@ -833,6 +836,14 @@ function preferFlatsForProgression(chords, shownKey) {
 function spellProgressionRootNames(chords, shownKey) {
   if (!chords.length) return [];
   const preferFlats = preferFlatsForProgression(chords, shownKey);
+  // ii and ♭II share a degree. Two successive descending letter steps
+  // would respell the diatonic roots (e.g. D♭m7 instead of C♯m7 in B).
+  if (chords.length === 3 && chords[0].family === "minor" && chords[1].family === "dominant"
+    && chords[2].family === "major" && pc(chords[0].pc - chords[2].pc) === 2
+    && pc(chords[1].pc - chords[2].pc) === 1) {
+    return [preferredRootName(chords[0].pc, preferFlats), preferredRootName(chords[1].pc, true),
+      spellingRow(chords[2].pc, "major").name];
+  }
   const firstPc = pc(chords[0].pc);
   const candidates = [
     ...shapeCandidates(firstPc, preferFlats),

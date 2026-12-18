@@ -126,7 +126,10 @@ function barsFromPatternEvents(events, definition, variant) {
     while (remaining > 1e-6) {
       if (near(beat % 4, 0)) bars.push({ chords: [] });
       const duration = Math.min(4 - (beat % 4), remaining);
-      bars.at(-1).chords.push({ intervalFromTonic: event.root, quality: exampleQuality(definition, variant, event), durationBeats: duration });
+      bars.at(-1).chords.push({
+        intervalFromTonic: event.root, quality: exampleQuality(definition, variant, event), durationBeats: duration,
+        ...(event.usesFlats != null ? { usesFlats: event.usesFlats } : {}),
+      });
       beat += duration;
       remaining -= duration;
     }

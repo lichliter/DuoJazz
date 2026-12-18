@@ -125,7 +125,7 @@ test("Bread and Butter Learn backs the 1235 cell with C△7 in G and transposes"
 
 test("Apply drills match Integrate one sleeve per harmonic idea, including single-idea licks", () => {
   const lickModules = MODULES.filter((module) => !module.foundation);
-  assert.equal(lickModules.length, 35);
+  assert.equal(lickModules.length, 36);
   let applyCount = 0;
   for (const module of lickModules) {
     const groups = groupsFor(module.id);

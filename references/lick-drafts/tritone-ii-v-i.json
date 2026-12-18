@@ -1,0 +1,16 @@
+{
+  "id": "tritone-ii-v-i",
+  "status": "implemented",
+  "source": "@_mariovenneri, Licks You Should Know #8, Tritone ii-V-I (Moving down in half steps)",
+  "evidence": "User-supplied screenshot only. No timestamp, audio, visible clef or chord symbols. Treble reading assumed. The pictured saxophone does not establish concert pitch.",
+  "meter": "4/4",
+  "referenceKey": "B major",
+  "register": "Written screenshot pitches below. DuoJazz treats B as the concert reference and fits each instrument's register. Piano +1 reproduces the screenshot octave.",
+  "pitches": ["B5", "G♯5", "E5", "C♯5", "E5", "G♯5", "B5", "G5", "E5", "C5", "E5", "G5", "A♯5"],
+  "degrees": ["1", "6", "4", "2", "4", "6", "1", "♭6", "4", "♭2", "4", "♭6", "7"],
+  "startBeats": [0, 1, 1.5, 2, 2.5, 3, 3.5, 5, 5.5, 6, 6.5, 7, 7.5],
+  "durationBeats": [1, 0.5, 0.5, 0.5, 0.5, 0.5, 1.5, 0.5, 0.5, 0.5, 0.5, 0.5, 2.5],
+  "endRestBeats": 2,
+  "phrasing": "Start on beat 1. Tie B across the first barline into a quarter and A♯ across the second into a half. The app follows the player's swing setting.",
+  "practiceHarmony": "Inferred from the caption and arpeggios. One bar each of C♯m7, C7 and Bmaj7. B is the seventh of ii, suspended as a major-seventh tension over C7 before the G–E–C–E–G figure. A♯ sounds as B♭, the seventh of C7, and anticipates the major seventh of I."
+}

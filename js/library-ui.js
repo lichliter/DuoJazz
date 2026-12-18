@@ -2,7 +2,7 @@ const categories = [
   ['Classics', 'cmar bo hsr dlr tm cbc ssr jcdp bcf'],
   ['Minor', 'cmar emr mp ntp minor-rise-return lotus-inspired south-of-the-river'],
   ['Major', '1235 br ssr bb lg dct et ctdc'],
-  ['ii–V–I & Turnarounds', 'gts acvl tm se sat tpr bcf nnr'],
+  ['ii–V–I & Turnarounds', 'gts acvl tm se sat tpr bcf nnr tritone-ii-v-i'],
   ['Enclosures & Chromatic', 'se ae fe ntp emr bcf acvl'],
   ['Arpeggios & Triads', 'tisc et sat tpr dct 1235 lg acvl'],
   ['Diminished & Altered', 'jcdp tdp ctdc dss ae'],
